@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "specVersion": "0.2.0",
+  "id": "community.endless-mode",
+  "version": "1.0.0",
+  "authors": ["Community"],
+  "stage": "script",
+  "entry": "main.js",
+  "names": {
+    "zh-TW": "無盡模式",
+    "en": "Endless Mode"
+  },
+  "descriptions": {
+    "zh-TW": "停住單幕倒數，在單一戰場連續迎戰逐步強化的波次並記錄最佳成績。",
+    "en": "Freezes the act timer for continuous single-arena endless waves with personal best tracking."
+  },
+  "game": {
+    "minBuild": "20261224.1",
+    "maxBuild": "20261224.1",
+    "testedBuilds": []
+  },
+  "declares": {
+    "writes": ["world.actStart"],
+    "hooks": ["runMode"],
+    "events": ["onLoad", "onWorldStart", "onTick", "onUnload"]
+  },
+  "permissions": ["log", "settings", "storage", "reward", "run", "director", "ui"],
+  "settings": [
+    { "key": "waveSec", "type": "number", "default": 60, "min": 10, "max": 300 },
+    { "key": "hpLinear", "type": "number", "default": 0.12, "min": 0, "max": 2 },
+    { "key": "hpQuad", "type": "number", "default": 0.008, "min": 0, "max": 0.2 },
+    { "key": "dmgLinear", "type": "number", "default": 0.06, "min": 0, "max": 1 },
+    { "key": "reinforceSec", "type": "number", "default": 30, "min": 5, "max": 120 },
+    { "key": "baseTargetEnemies", "type": "number", "default": 60, "min": 10, "max": 300 },
+    { "key": "enemiesPerWave", "type": "number", "default": 15, "min": 0, "max": 100 },
+    { "key": "maxTargetEnemies", "type": "number", "default": 200, "min": 20, "max": 400 },
+    { "key": "bossEveryWaves", "type": "number", "default": 5, "min": 0, "max": 50 },
+    { "key": "goldEveryWaves", "type": "number", "default": 5, "min": 0, "max": 50 },
+    { "key": "goldPerWave", "type": "number", "default": 5000, "min": 0, "max": 100000 },
+    { "key": "goldCapPerReward", "type": "number", "default": 50000, "min": 0, "max": 1000000 },
+    { "key": "essenceEveryWaves", "type": "number", "default": 10, "min": 0, "max": 100 },
+    { "key": "recentLimit", "type": "number", "default": 10, "min": 1, "max": 50 },
+    { "key": "alignActStart", "type": "boolean", "default": true },
+    { "key": "scaleSpawnedStats", "type": "boolean", "default": true },
+    { "key": "autoClearCorpses", "type": "boolean", "default": false },
+    { "key": "reportAutobotProgress", "type": "boolean", "default": true },
+    { "key": "showBanner", "type": "boolean", "default": true }
+  ]
+}

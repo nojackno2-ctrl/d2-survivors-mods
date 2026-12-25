@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "specVersion": "0.2.0",
+  "id": "community.daily-quests",
+  "version": "1.0.0",
+  "authors": ["Community"],
+  "stage": "script",
+  "entry": "main.js",
+  "names": {
+    "zh-TW": "每日任務",
+    "en": "Daily Quests"
+  },
+  "descriptions": {
+    "zh-TW": "完全離線，依本機日期產生 3 個固定任務，唯讀追蹤進度並於完成後發放合法金幣與精華。",
+    "en": "Fully offline daily quests seeded by local date. Read-only tracking with legal gold and essence rewards."
+  },
+  "game": {
+    "minBuild": "20261224.1",
+    "maxBuild": "20261224.1",
+    "testedBuilds": []
+  },
+  "declares": {
+    "writes": [],
+    "hooks": [],
+    "events": ["onLoad", "onWorldStart", "onTick", "onUnload"]
+  },
+  "permissions": ["log", "settings", "storage", "reward", "ui"],
+  "settings": [
+    { "key": "questsPerDay", "type": "number", "default": 3, "min": 1, "max": 5 },
+    { "key": "seedSalt", "type": "number", "default": 1, "min": 0, "max": 999999 },
+    { "key": "killBase", "type": "number", "default": 100, "min": 10, "max": 5000 },
+    { "key": "killPerLv", "type": "number", "default": 5, "min": 0, "max": 100 },
+    { "key": "killGoldBase", "type": "number", "default": 20000, "min": 0, "max": 1000000 },
+    { "key": "killGoldPerLv", "type": "number", "default": 500, "min": 0, "max": 50000 },
+    { "key": "bossBase", "type": "number", "default": 3, "min": 1, "max": 50 },
+    { "key": "bossLvStep", "type": "number", "default": 20, "min": 1, "max": 99 },
+    { "key": "bossEssenceReward", "type": "number", "default": 1, "min": 0, "max": 10 },
+    { "key": "goldBase", "type": "number", "default": 10000, "min": 1000, "max": 5000000 },
+    { "key": "goldPerLv", "type": "number", "default": 1000, "min": 0, "max": 100000 },
+    { "key": "goldRewardBase", "type": "number", "default": 30000, "min": 0, "max": 2000000 },
+    { "key": "goldRewardPerLv", "type": "number", "default": 800, "min": 0, "max": 50000 },
+    { "key": "clearTarget", "type": "number", "default": 1, "min": 1, "max": 10 },
+    { "key": "clearEssenceReward", "type": "number", "default": 1, "min": 0, "max": 10 },
+    { "key": "surviveBaseSec", "type": "number", "default": 180, "min": 30, "max": 3600 },
+    { "key": "surviveGoldReward", "type": "number", "default": 25000, "min": 0, "max": 1000000 },
+    { "key": "bonusGold", "type": "number", "default": 50000, "min": 0, "max": 2000000 },
+    { "key": "bonusEssence", "type": "number", "default": 2, "min": 0, "max": 10 },
+    { "key": "saveThrottleSec", "type": "number", "default": 5, "min": 1, "max": 60 },
+    { "key": "preventSameDayReclaim", "type": "boolean", "default": true },
+    { "key": "trackBossByUid", "type": "boolean", "default": true },
+    { "key": "useGoldDeltaClamp", "type": "boolean", "default": true },
+    { "key": "showBanner", "type": "boolean", "default": true }
+  ]
+}

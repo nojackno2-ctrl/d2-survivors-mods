@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "specVersion": "0.2.0",
+  "id": "community.boss-rush",
+  "version": "1.0.0",
+  "authors": ["Community"],
+  "stage": "script",
+  "entry": "main.js",
+  "names": {
+    "zh-TW": "頭目連戰",
+    "en": "Boss Rush"
+  },
+  "descriptions": {
+    "zh-TW": "清除小怪後依序連續挑戰 14 隻頭目，每隻間可短暫休息並記錄最佳成績。",
+    "en": "Clears trash mobs and spawns a sequential gauntlet of 14 bosses with rest intervals and best-time tracking."
+  },
+  "game": {
+    "minBuild": "20261224.1",
+    "maxBuild": "20261224.1",
+    "testedBuilds": []
+  },
+  "declares": {
+    "writes": ["world.actStart", "world.boss"],
+    "hooks": ["runMode"],
+    "events": ["onLoad", "onWorldStart", "onTick", "onUnload"]
+  },
+  "permissions": ["log", "settings", "storage", "reward", "run", "director", "ui"],
+  "settings": [
+    { "key": "rounds", "type": "number", "default": 1, "min": 0, "max": 99 },
+    { "key": "restSec", "type": "number", "default": 5, "min": 3, "max": 15 },
+    { "key": "bossScalePerStep", "type": "number", "default": 0.08, "min": 0, "max": 1 },
+    { "key": "roundMult", "type": "number", "default": 1.25, "min": 1, "max": 5 },
+    { "key": "roundGoldReward", "type": "number", "default": 100000, "min": 0, "max": 10000000 },
+    { "key": "roundEssenceReward", "type": "number", "default": 2, "min": 0, "max": 10 },
+    { "key": "preferTraining", "type": "boolean", "default": true },
+    { "key": "clearMinions", "type": "boolean", "default": true },
+    { "key": "alignActStart", "type": "boolean", "default": true },
+    { "key": "applyBossScaling", "type": "boolean", "default": true },
+    { "key": "preserveOriginalDrops", "type": "boolean", "default": true },
+    { "key": "reportRestingHold", "type": "boolean", "default": true },
+    { "key": "showBanner", "type": "boolean", "default": true }
+  ]
+}
