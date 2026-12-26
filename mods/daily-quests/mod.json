@@ -30,7 +30,7 @@
   "game": {
     "minBuild": "20261224.1",
     "maxBuild": "20261224.1",
-    "testedBuilds": []
+    "testedBuilds": ["20261224.1"]
   },
   "declares": {
     "writes": [],

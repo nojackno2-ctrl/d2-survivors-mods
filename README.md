@@ -54,7 +54,7 @@
 
 - 從營地傳送點的「Mod」選隊伍出戰，會先開啟選單：最多帶七名隊友，連你一場八人，可以指定或隨機。
 - 隊友是你存檔裡的其他職業，用他們自己的裝備和技能戰鬥，也會帶自己的傭兵。
-- 隊友會跟著你走，自己找目標。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。
+- 隊友會自己走位、找目標和閃避，但不會離你太遠。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。
 - 隊友不會換裝備。想調整裝備或技能，請切換到那個角色自己改。
 - 一般模式：隊友得到一半經驗。代練模式：隊友得到全部經驗，還沒練過的職業也能從 1 級加入。
 - 隊友升級會自動選技能，可選「均衡」或「專精主力技能」。經驗、等級和技能會存回該角色，關掉 mod 也保留。
@@ -139,7 +139,7 @@ Turns the other classes in your save into teammates who fight and level up with 
 
 - Choose Party from the "Mod" entry at the camp waypoint. A menu opens where you bring up to seven teammates, picked or random, for a party of eight.
 - Teammates are the other classes in your save. They fight with their own gear and skills and bring their own mercenaries.
-- They follow you and pick their own targets. Portraits at the top left show each teammate's life and level. A fallen teammate returns beside you after 30 seconds with no penalty.
+- They move, pick targets and dodge on their own without straying far from you. Portraits at the top left show each teammate's life and level. A fallen teammate returns beside you after 30 seconds with no penalty.
 - Teammates never change gear. To adjust gear or skills, switch to that character yourself.
 - Normal mode gives teammates half the experience. Training mode gives them all of it and lets new classes join from level 1.
 - Teammates choose skills automatically when they level up. Experience, levels and skills are saved to that character and stay when the mod is off.
