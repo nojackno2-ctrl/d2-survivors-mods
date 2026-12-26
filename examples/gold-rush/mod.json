@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "example.gold-rush",
+  "version": "1.0.0",
+  "authors": ["Your name"],
+  "stage": "script",
+  "save": "shared",
+  "entry": "main.js",
+  "names": { "zh-TW": "限時搶金", "en": "Gold Rush" },
+  "descriptions": { "zh-TW": "三分鐘內擊殺越多，金幣越多。", "en": "The more you kill in three minutes, the more gold you get." },
+  "guide": {
+    "zh-TW": ["從營地傳送點的「Mod」進入。", "時間內每擊殺一隻怪物得到金幣，時間到自動回營地。"],
+    "en": ["Enter from \"Mod\" at the camp waypoint.", "Every kill pays gold until the time runs out, then you return to camp."]
+  },
+  "game": { "minBuild": "20261224.1" },
+  "declares": { "writes": [], "hooks": ["runMode"], "events": [] },
+  "waypoint": [
+    { "id": "start", "names": { "zh-TW": "限時搶金", "en": "Gold Rush" }, "base": { "kind": "terror" }, "tierPicker": true }
+  ],
+  "settings": [
+    { "key": "seconds", "type": "number", "default": 180, "min": 30, "max": 900, "names": { "zh-TW": "時間（秒）", "en": "Time (seconds)" } },
+    { "key": "goldPerKill", "type": "number", "default": 100, "min": 0, "max": 10000, "names": { "zh-TW": "每隻怪物金幣", "en": "Gold per kill" } }
+  ]
+}

@@ -3,41 +3,259 @@
   "specVersion": "0.2.0",
   "id": "community.boss-rush",
   "version": "1.0.0",
-  "authors": ["Community"],
+  "authors": [
+    "Community"
+  ],
   "stage": "script",
+  "save": "shared",
   "entry": "main.js",
-  "names": {
-    "zh-TW": "頭目連戰",
-    "en": "Boss Rush"
+  "names": { "zh-TW": "頭目連戰", "en": "Boss Rush" },
+  "descriptions": { "zh-TW": "沒有小怪，依序挑戰 14 隻頭目，越後面越強。", "en": "No regular monsters. Fight 14 bosses in order, each stronger than the last." },
+  "guide": {
+    "zh-TW": [
+      "從營地傳送點的「Mod」進入頭目連戰，場上沒有小怪，依序挑戰 14 隻頭目。",
+      "順序從女伯爵、召喚師、尼拉塞克，到五大魔王，最後是超級頭目。",
+      "每打倒一隻休息 5 秒再出下一隻，越後面越強。",
+      "打完一輪有 8 秒撿掉落物，接著自動回營地，並發金幣獎勵。",
+      "記錄最高連勝、最快通關時間和最快擊倒的頭目。",
+      "可在設定調整輪數、休息時間和強度；輪數設 0 會一直打到陣亡。",
+      "自動戰鬥選「頭目連戰（mod）」會鎖定目前的頭目，打完回營補給再開下一輪。",
+      "不會推進主線或恐怖層，關掉 mod 後可以用同一份存檔玩原版。專家模式預設不開放。"
+    ],
+    "en": [
+      "Enter from the \"Mod\" entry at the camp waypoint. No regular monsters: you face 14 bosses in order.",
+      "It starts with the Countess, the Summoner and Nihlathak, moves on to the five act bosses, and ends with the uber bosses.",
+      "You rest 5 seconds between bosses, and each one is stronger than the last.",
+      "After the last boss you have 8 seconds to loot, then return to camp with a gold reward.",
+      "Tracks best streak, fastest clear and fastest boss kill.",
+      "Rounds, rest time and scaling can be changed in the settings. Set rounds to 0 to fight until you die.",
+      "Auto battle has its own \"Boss Rush (mod)\" option that focuses the current boss, restocks at camp and starts again.",
+      "Campaign and Terror progress never change, and the same save works without the mod. Hardcore is off by default."
+    ]
   },
-  "descriptions": {
-    "zh-TW": "清除小怪後依序連續挑戰 14 隻頭目，每隻間可短暫休息並記錄最佳成績。",
-    "en": "Clears trash mobs and spawns a sequential gauntlet of 14 bosses with rest intervals and best-time tracking."
-  },
+  "waypoint": [
+    {
+      "id": "start",
+      "names": { "zh-TW": "頭目連戰", "en": "Boss Rush" },
+      "descriptions": { "zh-TW": "依序挑戰 14 隻頭目", "en": "Fight 14 bosses in order" },
+      "base": {
+        "kind": "terror"
+      },
+      "tierPicker": true
+    }
+  ],
   "game": {
     "minBuild": "20261224.1",
     "maxBuild": "20261224.1",
     "testedBuilds": []
   },
   "declares": {
-    "writes": ["world.actStart", "world.boss"],
-    "hooks": ["runMode"],
-    "events": ["onLoad", "onWorldStart", "onTick", "onUnload"]
+    "writes": [
+      "world.actStart",
+      "world.boss"
+    ],
+    "hooks": [
+      "runMode"
+    ],
+    "events": [
+      "onLoad",
+      "onWorldStart",
+      "onTick",
+      "onUnload"
+    ]
   },
-  "permissions": ["log", "settings", "storage", "reward", "run", "director", "ui"],
+  "permissions": [
+    "log",
+    "settings",
+    "storage",
+    "reward",
+    "run",
+    "director",
+    "ui"
+  ],
+  "autoModes": [
+    {
+      "id": "duel",
+      "names": {
+        "zh-TW": "頭目決鬥",
+        "zh-CN": "头目决斗",
+        "en": "Boss Duel"
+      },
+      "descriptions": {
+        "zh-TW": "鎖定目前召喚的頭目；休息時間自動撿物並回到開闊處等待，打完一輪後回營地補給再開下一輪。",
+        "zh-CN": "锁定当前召唤的头目；休息时间自动捡物并回到开阔处等待，打完一轮后回营地补给再开下一轮。",
+        "en": "Locks onto the currently summoned boss, loots and repositions to open ground during rest intervals, and returns to camp between rounds."
+      },
+      "base": "fixedTier",
+      "settings": [
+        "rounds",
+        "restSec",
+        "clearLootSec"
+      ]
+    }
+  ],
+  "bossNames": {
+    "corruptrogue3": {
+      "zh-TW": "女伯爵",
+      "zh-CN": "女伯爵",
+      "en": "The Countess"
+    },
+    "summoner": {
+      "zh-TW": "召喚師",
+      "zh-CN": "召唤者",
+      "en": "The Summoner"
+    },
+    "nihlathakboss": {
+      "zh-TW": "尼拉塞克",
+      "zh-CN": "尼拉塞克",
+      "en": "Nihlathak"
+    },
+    "andariel": {
+      "zh-TW": "安達莉爾",
+      "zh-CN": "安达莉尔",
+      "en": "Andariel"
+    },
+    "duriel": {
+      "zh-TW": "都瑞爾",
+      "zh-CN": "督瑞尔",
+      "en": "Duriel"
+    },
+    "mephisto": {
+      "zh-TW": "墨菲斯托",
+      "zh-CN": "墨菲斯托",
+      "en": "Mephisto"
+    },
+    "diablo": {
+      "zh-TW": "迪亞布羅",
+      "zh-CN": "迪亚波罗",
+      "en": "Diablo"
+    },
+    "baalcrab": {
+      "zh-TW": "巴爾",
+      "zh-CN": "巴尔",
+      "en": "Baal"
+    },
+    "uberandariel": {
+      "zh-TW": "莉莉絲",
+      "zh-CN": "莉莉丝",
+      "en": "Lilith"
+    },
+    "uberduriel": {
+      "zh-TW": "超級都瑞爾",
+      "zh-CN": "超级督瑞尔",
+      "en": "Duriel (Uber)"
+    },
+    "uberizual": {
+      "zh-TW": "伊卒爾",
+      "zh-CN": "衣卒尔",
+      "en": "Izual"
+    },
+    "ubermephisto": {
+      "zh-TW": "超級墨菲斯托",
+      "zh-CN": "超级墨菲斯托",
+      "en": "Mephisto (Uber)"
+    },
+    "uberdiablo": {
+      "zh-TW": "超級迪亞布羅",
+      "zh-CN": "超级迪亚波罗",
+      "en": "Diablo (Uber)"
+    },
+    "uberbaal": {
+      "zh-TW": "超級巴爾",
+      "zh-CN": "超级巴尔",
+      "en": "Baal (Uber)"
+    }
+  },
   "settings": [
-    { "key": "rounds", "type": "number", "default": 1, "min": 0, "max": 99 },
-    { "key": "restSec", "type": "number", "default": 5, "min": 3, "max": 15 },
-    { "key": "bossScalePerStep", "type": "number", "default": 0.08, "min": 0, "max": 1 },
-    { "key": "roundMult", "type": "number", "default": 1.25, "min": 1, "max": 5 },
-    { "key": "roundGoldReward", "type": "number", "default": 100000, "min": 0, "max": 10000000 },
-    { "key": "roundEssenceReward", "type": "number", "default": 2, "min": 0, "max": 10 },
-    { "key": "preferTraining", "type": "boolean", "default": true },
-    { "key": "clearMinions", "type": "boolean", "default": true },
-    { "key": "alignActStart", "type": "boolean", "default": true },
-    { "key": "applyBossScaling", "type": "boolean", "default": true },
-    { "key": "preserveOriginalDrops", "type": "boolean", "default": true },
-    { "key": "reportRestingHold", "type": "boolean", "default": true },
-    { "key": "showBanner", "type": "boolean", "default": true }
+    {
+      "key": "rounds",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 99,
+      "names": { "zh-TW": "打幾輪（0＝打到陣亡）", "en": "Rounds (0 = until you die)" }
+    },
+    {
+      "key": "restSec",
+      "type": "number",
+      "default": 5,
+      "min": 3,
+      "max": 15,
+      "names": { "zh-TW": "頭目之間休息秒數", "en": "Rest between bosses (seconds)" }
+    },
+    {
+      "key": "clearLootSec",
+      "type": "number",
+      "default": 8,
+      "min": 0,
+      "max": 30,
+      "names": { "zh-TW": "打完撿裝秒數", "en": "Looting time at the end (seconds)" }
+    },
+    {
+      "key": "bossScalePerStep",
+      "type": "number",
+      "default": 0.08,
+      "min": 0,
+      "max": 1,
+      "names": { "zh-TW": "每隻頭目變強幅度", "en": "Strength gain per boss" }
+    },
+    {
+      "key": "roundMult",
+      "type": "number",
+      "default": 1.25,
+      "min": 1,
+      "max": 5,
+      "names": { "zh-TW": "每輪強度倍率", "en": "Strength multiplier per round" }
+    },
+    {
+      "key": "roundGoldReward",
+      "type": "number",
+      "default": 150000,
+      "min": 0,
+      "max": 10000000,
+      "names": { "zh-TW": "每輪金幣獎勵", "en": "Gold reward per round" }
+    },
+    {
+      "key": "showBanner",
+      "type": "boolean",
+      "default": true,
+      "names": { "zh-TW": "顯示玩法資訊", "en": "Show mode info" }
+    },
+    {
+      "key": "allowHardcore",
+      "type": "boolean",
+      "default": false,
+      "names": { "zh-TW": "允許專家角色使用", "en": "Allow hardcore characters" }
+    },
+    {
+      "key": "preferTraining",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "clearMinions",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "alignActStart",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "applyBossScaling",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "preserveOriginalDrops",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "reportRestingHold",
+      "type": "boolean",
+      "default": true
+    }
   ]
 }

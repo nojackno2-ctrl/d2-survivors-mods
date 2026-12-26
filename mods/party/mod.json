@@ -1,0 +1,143 @@
+{
+  "schema": 1,
+  "specVersion": "0.2.0",
+  "id": "community.party",
+  "version": "1.0.0",
+  "authors": [
+    "Community"
+  ],
+  "stage": "script",
+  "save": "shared",
+  "entry": "main.js",
+  "names": { "zh-TW": "隊伍出戰", "en": "Party" },
+  "descriptions": { "zh-TW": "讓存檔裡的其他職業變成隊友，一起出戰、一起升級。", "en": "Turns the other classes in your save into teammates who fight and level up with you." },
+  "guide": {
+    "zh-TW": [
+      "從營地傳送點的「Mod」選隊伍出戰，會先開啟選單：最多帶七名隊友，連你一場八人，可以指定或隨機。",
+      "隊友是你存檔裡的其他職業，用他們自己的裝備和技能戰鬥，也會帶自己的傭兵。",
+      "隊友會跟著你走，自己找目標。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。",
+      "隊友不會換裝備。想調整裝備或技能，請切換到那個角色自己改。",
+      "一般模式：隊友得到一半經驗。代練模式：隊友得到全部經驗，還沒練過的職業也能從 1 級加入。",
+      "隊友升級會自動選技能，可選「均衡」或「專精主力技能」。經驗、等級和技能會存回該角色，關掉 mod 也保留。",
+      "隊友越多，怪物血量越高，可在設定調整。",
+      "在營地時，其他角色會到處走動，站在倉庫或傳送點旁，偶爾聊天。點他們一樣可以切換角色。",
+      "主線與恐怖層進度不會改變，你自己這一局的經驗不保留，撿到的裝備和金幣會留下。"
+    ],
+    "en": [
+      "Choose Party from the \"Mod\" entry at the camp waypoint. A menu opens where you bring up to seven teammates, picked or random, for a party of eight.",
+      "Teammates are the other classes in your save. They fight with their own gear and skills and bring their own mercenaries.",
+      "They follow you and pick their own targets. Portraits at the top left show each teammate's life and level. A fallen teammate returns beside you after 30 seconds with no penalty.",
+      "Teammates never change gear. To adjust gear or skills, switch to that character yourself.",
+      "Normal mode gives teammates half the experience. Training mode gives them all of it and lets new classes join from level 1.",
+      "Teammates choose skills automatically when they level up. Experience, levels and skills are saved to that character and stay when the mod is off.",
+      "More teammates means tougher monsters. You can change this in the settings.",
+      "In camp your other characters wander around, stop by the stash or waypoint and sometimes chat. Click one to switch to it as usual.",
+      "Campaign and Terror progress never change. Your own experience from the run is not kept, but items and gold are."
+    ]
+  },
+  "waypoint": [
+    {
+      "id": "start",
+      "names": { "zh-TW": "隊伍出戰", "en": "Party" },
+      "descriptions": { "zh-TW": "帶其他角色一起打", "en": "Fight alongside your other characters" },
+      "base": {
+        "kind": "terror"
+      },
+      "tierPicker": true
+    }
+  ],
+  "autoModes": [
+    {
+      "id": "party",
+      "names": { "zh-TW": "隊伍出戰", "en": "Party" },
+      "descriptions": { "zh-TW": "用上次選好的隊伍自動出戰。", "en": "Fights automatically with the last party you chose." },
+      "base": "fixedTier",
+      "settings": [
+        "enemyLifePerMate"
+      ]
+    }
+  ],
+  "game": {
+    "minBuild": "20261224.1",
+    "maxBuild": "20261224.1",
+    "testedBuilds": []
+  },
+  "declares": {
+    "writes": [],
+    "hooks": [
+      "runMode"
+    ],
+    "events": [
+      "onLoad",
+      "onWorldStart",
+      "onTick",
+      "onUnload"
+    ]
+  },
+  "permissions": [
+    "log",
+    "settings",
+    "storage",
+    "run",
+    "ui",
+    "party"
+  ],
+  "settings": [
+    {
+      "key": "campWalk",
+      "type": "boolean",
+      "default": true,
+      "names": { "zh-TW": "營地裡的角色會走動", "en": "Characters walk around camp" }
+    },
+    {
+      "key": "campChat",
+      "type": "boolean",
+      "default": true,
+      "names": { "zh-TW": "營地裡的角色會聊天", "en": "Characters chat in camp" }
+    },
+    {
+      "key": "normalXpShare",
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 1,
+      "names": { "zh-TW": "一般模式隊友經驗比例", "en": "Teammate experience share in Normal mode" }
+    },
+    {
+      "key": "enemyLifePerMate",
+      "type": "number",
+      "default": 0.4,
+      "min": 0,
+      "max": 3,
+      "names": { "zh-TW": "每多一名隊友，怪物增加血量", "en": "Extra monster life per teammate" }
+    },
+    {
+      "key": "teammateDamageTaken",
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 2,
+      "names": { "zh-TW": "隊友受到的傷害比例", "en": "Damage teammates take" }
+    },
+    {
+      "key": "reviveSec",
+      "type": "number",
+      "default": 30,
+      "min": 5,
+      "max": 120,
+      "names": { "zh-TW": "隊友復活秒數", "en": "Teammate revive time (seconds)" }
+    },
+    {
+      "key": "showBanner",
+      "type": "boolean",
+      "default": false,
+      "names": { "zh-TW": "用文字顯示隊伍狀態", "en": "Show party status as text" }
+    },
+    {
+      "key": "allowHardcore",
+      "type": "boolean",
+      "default": false,
+      "names": { "zh-TW": "允許專家角色使用", "en": "Allow hardcore characters" }
+    }
+  ]
+}

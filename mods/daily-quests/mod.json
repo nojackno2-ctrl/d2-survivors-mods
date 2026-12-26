@@ -3,16 +3,29 @@
   "specVersion": "0.2.0",
   "id": "community.daily-quests",
   "version": "1.0.0",
-  "authors": ["Community"],
+  "authors": [
+    "Community"
+  ],
   "stage": "script",
+  "save": "shared",
   "entry": "main.js",
-  "names": {
-    "zh-TW": "每日任務",
-    "en": "Daily Quests"
-  },
-  "descriptions": {
-    "zh-TW": "完全離線，依本機日期產生 3 個固定任務，唯讀追蹤進度並於完成後發放合法金幣與精華。",
-    "en": "Fully offline daily quests seeded by local date. Read-only tracking with legal gold and essence rewards."
+  "names": { "zh-TW": "每日任務", "en": "Daily Quests" },
+  "descriptions": { "zh-TW": "每天三個小任務，打任何關卡都會累積，完成發金幣。", "en": "Three small quests a day. Progress counts in every stage and pays gold." },
+  "guide": {
+    "zh-TW": [
+      "每天會有 3 個任務，例如擊殺怪物、擊敗頭目、收集金幣、通關或存活一段時間。",
+      "打任何關卡都會累積進度，原版關卡和其他 mod 的關卡都算。",
+      "完成後自動發金幣，三個都完成再給一次額外獎勵。",
+      "任務依電腦日期每天更換，同一天重開遊戲不會變，也不能重複領獎。",
+      "可以和無盡模式或頭目連戰一起開。只發金幣，不會多出任何裝備。"
+    ],
+    "en": [
+      "You get 3 quests a day, such as killing monsters, defeating bosses, collecting gold, clearing a stage or surviving for a while.",
+      "Progress counts in every stage, both the base game's and those of other mods.",
+      "Gold is paid automatically when a quest is done, with a bonus for finishing all three.",
+      "Quests change with your computer's date. Restarting on the same day keeps them, and rewards can only be claimed once.",
+      "Works together with Endless Mode or Boss Rush. It only pays gold and never adds items."
+    ]
   },
   "game": {
     "minBuild": "20261224.1",
@@ -22,33 +35,176 @@
   "declares": {
     "writes": [],
     "hooks": [],
-    "events": ["onLoad", "onWorldStart", "onTick", "onUnload"]
+    "events": [
+      "onLoad",
+      "onWorldStart",
+      "onTick",
+      "onUnload"
+    ]
   },
-  "permissions": ["log", "settings", "storage", "reward", "ui"],
+  "permissions": [
+    "log",
+    "settings",
+    "storage",
+    "reward",
+    "ui"
+  ],
   "settings": [
-    { "key": "questsPerDay", "type": "number", "default": 3, "min": 1, "max": 5 },
-    { "key": "seedSalt", "type": "number", "default": 1, "min": 0, "max": 999999 },
-    { "key": "killBase", "type": "number", "default": 100, "min": 10, "max": 5000 },
-    { "key": "killPerLv", "type": "number", "default": 5, "min": 0, "max": 100 },
-    { "key": "killGoldBase", "type": "number", "default": 20000, "min": 0, "max": 1000000 },
-    { "key": "killGoldPerLv", "type": "number", "default": 500, "min": 0, "max": 50000 },
-    { "key": "bossBase", "type": "number", "default": 3, "min": 1, "max": 50 },
-    { "key": "bossLvStep", "type": "number", "default": 20, "min": 1, "max": 99 },
-    { "key": "bossEssenceReward", "type": "number", "default": 1, "min": 0, "max": 10 },
-    { "key": "goldBase", "type": "number", "default": 10000, "min": 1000, "max": 5000000 },
-    { "key": "goldPerLv", "type": "number", "default": 1000, "min": 0, "max": 100000 },
-    { "key": "goldRewardBase", "type": "number", "default": 30000, "min": 0, "max": 2000000 },
-    { "key": "goldRewardPerLv", "type": "number", "default": 800, "min": 0, "max": 50000 },
-    { "key": "clearTarget", "type": "number", "default": 1, "min": 1, "max": 10 },
-    { "key": "clearEssenceReward", "type": "number", "default": 1, "min": 0, "max": 10 },
-    { "key": "surviveBaseSec", "type": "number", "default": 180, "min": 30, "max": 3600 },
-    { "key": "surviveGoldReward", "type": "number", "default": 25000, "min": 0, "max": 1000000 },
-    { "key": "bonusGold", "type": "number", "default": 50000, "min": 0, "max": 2000000 },
-    { "key": "bonusEssence", "type": "number", "default": 2, "min": 0, "max": 10 },
-    { "key": "saveThrottleSec", "type": "number", "default": 5, "min": 1, "max": 60 },
-    { "key": "preventSameDayReclaim", "type": "boolean", "default": true },
-    { "key": "trackBossByUid", "type": "boolean", "default": true },
-    { "key": "useGoldDeltaClamp", "type": "boolean", "default": true },
-    { "key": "showBanner", "type": "boolean", "default": true }
+    {
+      "key": "questsPerDay",
+      "type": "number",
+      "default": 3,
+      "min": 1,
+      "max": 5,
+      "names": { "zh-TW": "每天任務數量", "en": "Quests per day" }
+    },
+    {
+      "key": "bonusGold",
+      "type": "number",
+      "default": 80000,
+      "min": 0,
+      "max": 2000000,
+      "names": { "zh-TW": "全部完成的額外金幣", "en": "Bonus gold for finishing all" }
+    },
+    {
+      "key": "showBanner",
+      "type": "boolean",
+      "default": true,
+      "names": { "zh-TW": "顯示任務進度", "en": "Show quest progress" }
+    },
+    {
+      "key": "seedSalt",
+      "type": "number",
+      "default": 1,
+      "min": 0,
+      "max": 999999
+    },
+    {
+      "key": "killBase",
+      "type": "number",
+      "default": 100,
+      "min": 10,
+      "max": 5000
+    },
+    {
+      "key": "killPerLv",
+      "type": "number",
+      "default": 5,
+      "min": 0,
+      "max": 100
+    },
+    {
+      "key": "killGoldBase",
+      "type": "number",
+      "default": 20000,
+      "min": 0,
+      "max": 1000000
+    },
+    {
+      "key": "killGoldPerLv",
+      "type": "number",
+      "default": 500,
+      "min": 0,
+      "max": 50000
+    },
+    {
+      "key": "bossBase",
+      "type": "number",
+      "default": 3,
+      "min": 1,
+      "max": 50
+    },
+    {
+      "key": "bossLvStep",
+      "type": "number",
+      "default": 20,
+      "min": 1,
+      "max": 99
+    },
+    {
+      "key": "bossGoldReward",
+      "type": "number",
+      "default": 25000,
+      "min": 0,
+      "max": 1000000
+    },
+    {
+      "key": "goldBase",
+      "type": "number",
+      "default": 10000,
+      "min": 1000,
+      "max": 5000000
+    },
+    {
+      "key": "goldPerLv",
+      "type": "number",
+      "default": 1000,
+      "min": 0,
+      "max": 100000
+    },
+    {
+      "key": "goldRewardBase",
+      "type": "number",
+      "default": 30000,
+      "min": 0,
+      "max": 2000000
+    },
+    {
+      "key": "goldRewardPerLv",
+      "type": "number",
+      "default": 800,
+      "min": 0,
+      "max": 50000
+    },
+    {
+      "key": "clearTarget",
+      "type": "number",
+      "default": 1,
+      "min": 1,
+      "max": 10
+    },
+    {
+      "key": "clearGoldReward",
+      "type": "number",
+      "default": 40000,
+      "min": 0,
+      "max": 1000000
+    },
+    {
+      "key": "surviveBaseSec",
+      "type": "number",
+      "default": 180,
+      "min": 30,
+      "max": 3600
+    },
+    {
+      "key": "surviveGoldReward",
+      "type": "number",
+      "default": 25000,
+      "min": 0,
+      "max": 1000000
+    },
+    {
+      "key": "saveThrottleSec",
+      "type": "number",
+      "default": 5,
+      "min": 1,
+      "max": 60
+    },
+    {
+      "key": "preventSameDayReclaim",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "trackBossByUid",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "useGoldDeltaClamp",
+      "type": "boolean",
+      "default": true
+    }
   ]
 }

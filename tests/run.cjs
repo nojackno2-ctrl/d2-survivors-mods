@@ -5,7 +5,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const MODS_ROOT = path.resolve(__dirname, "..");
-const LOADER_PATH = path.resolve(MODS_ROOT, "../d2-agy-flow/helper/mods.js");
+// 測試需要工具包的 mod 載入器：預設找旁邊的工具包資料夾，也可以用 D2_TOOLKIT 指定
+const LOADER_PATH = [process.env.D2_TOOLKIT, "../d2-int", "../D2倖存者"].filter(Boolean)
+  .map((dir) => path.resolve(MODS_ROOT, dir, "helper/mods.js")).find((file) => fs.existsSync(file));
+if (!LOADER_PATH) { console.log("找不到工具包的 mod 載入器，略過測試（用 D2_TOOLKIT 指定工具包資料夾）"); process.exit(0); }
 const modsLib = require(LOADER_PATH);
 
 function readMod(folder) {
@@ -129,23 +132,32 @@ const endless = readMod("endless-mode");
 const bossRush = readMod("boss-rush");
 const dailyQuests = readMod("daily-quests");
 
-// 1. 清單與語系檢查（只含 zh-TW 與 en）
+// 1. 清單、save 欄位、移除精華設定、allowHardcore 與語系檢查（只含 zh-TW 與 en）
 for (const mod of [endless, bossRush, dailyQuests]) {
   const v = modsLib.validateManifest(mod.manifest, "20261224.1");
   assert.equal(v.ok, true, `${mod.manifest.id} 清單驗證失敗：${v.errors.join("; ")}`);
+  assert.equal(mod.manifest.save, "shared", `${mod.manifest.id} 必須宣告 save: "shared"`);
   assert.deepEqual(Object.keys(mod.manifest.names).sort(), ["en", "zh-TW"]);
   assert.deepEqual(Object.keys(mod.manifest.descriptions).sort(), ["en", "zh-TW"]);
+  assert.equal(
+    (mod.manifest.settings || []).some((s) => /essence/i.test(s.key)),
+    false,
+    `${mod.manifest.id} 不可再有精華獎勵設定`,
+  );
+  if ((mod.manifest.declares?.hooks || []).includes("runMode")) {
+    const hcDef = (mod.manifest.settings || []).find((s) => s.key === "allowHardcore");
+    assert.ok(hcDef && hcDef.type === "boolean" && hcDef.default === false, `${mod.manifest.id} 須有 allowHardcore（預設 false）`);
+  }
 }
-console.log("✔ 三個 mod 清單驗證與語系（zh-TW / en）檢查通過");
+console.log("✔ 三個 mod 清單、save: shared、無精華設定、allowHardcore 與語系檢查通過");
 
-// 2. 互斥檢查：兩個主玩法互斥，每日任務可與任一並存
+// 2. 三個 mod 可以同時啟用：玩法各自從傳送點進場
 {
   const g = makeFakeGame();
   const env1 = makeEnv(g);
   const r1 = env1.loader.load([endless, bossRush]);
-  assert.equal(r1.ok, false);
-  assert.deepEqual(r1.loaded, ["community.endless-mode"]);
-  assert.ok(r1.conflicts.some((c) => c.kind === "hook" && c.item === "runMode"));
+  assert.equal(r1.ok, true);
+  assert.deepEqual(r1.loaded, ["community.endless-mode", "community.boss-rush"]);
   env1.loader.destroy();
 
   const env2 = makeEnv(g);
@@ -159,7 +171,7 @@ console.log("✔ 三個 mod 清單驗證與語系（zh-TW / en）檢查通過");
   assert.equal(r3.ok, true);
   assert.deepEqual(r3.loaded, ["community.boss-rush", "community.daily-quests"]);
   env3.loader.destroy();
-  console.log("✔ 主玩法互斥與每日任務並存檢查通過");
+  console.log("✔ 玩法與每日任務可同時啟用");
 }
 
 // 3. 無盡模式：波次、難度曲線、頭目與獎勵、陣亡與離開結算、停用復原
@@ -188,14 +200,14 @@ console.log("✔ 三個 mod 清單驗證與語系（zh-TW / en）檢查通過");
   assert.ok(Math.abs(g._spawnedBosses[0].damage - 124) < 1e-6);
   assert.equal(g.world.gold, 25000, "第 5 波應發放 5000*5=25000 金幣");
 
-  // 第 10 波（540 秒）：再出頭目、金幣 50000、精華 +1
+  // 第 10 波（540 秒）：再出頭目、金幣 50000（不再發放精華）
   g.world.time = 540;
   g.world.kills = 300;
   env.loader.pump(400);
   assert.equal(env.loader.activeRunMode().wave, 10);
   assert.equal(g._spawnedBosses.length, 2);
   assert.equal(g.world.gold, 75000);
-  assert.equal(g.save.essences.length, 1);
+  assert.equal(g.save.essences.length, 0, "無盡模式不可再發放精華");
 
   // 陣亡結算紀錄（擬真死亡：life 歸零且 deathTime 啟用）
   g.state = "dead";
@@ -261,14 +273,19 @@ console.log("✔ 三個 mod 清單驗證與語系（zh-TW / en）檢查通過");
       g.world.time += 3;
     }
   }
+  // 第 14 隻死後進入 8 秒撿裝倒數：橫幅倒數、不出怪、resting: true，期間不離開
+  assert.equal(env.loader.activeRunMode().resting, true, "撿裝倒數期間應回報 resting: true");
+  assert.match(env.banners[env.banners.length - 1] || "", /撿取掉落物|loot/i, "應顯示撿裝倒數橫幅");
+  assert.equal(g.world.enemies.filter((e) => !e.dead).length, 0, "撿裝倒數期間不出怪");
+  g.world.time += 8;
+  env.loader.pump(15000);
   const rec = env.storageMap.get("d2mods:data:community.boss-rush").record;
   assert.equal(rec.roundsCleared, 1);
   assert.equal(rec.bestStreak, 14);
   assert.equal(rec.fastestBoss.name, "The Countess");
   assert.equal(rec.fastestBoss.sec, 3);
-  assert.equal(g.world.gold, 100000);
-  assert.equal(g.save.essences[0].base, "Burning Essence of Terror");
-  assert.equal(g.save.essences[0].count, 2);
+  assert.equal(g.world.gold, 150000);
+  assert.equal(g.save.essences.length, 0, "頭目連戰不可再發放精華");
   env.loader.destroy();
 
   // 無限輪戰（rounds: 0）：第 1 輪打完後應繼續第 2 輪並乘 1.25
@@ -329,7 +346,7 @@ console.log("✔ 三個 mod 清單驗證與語系（zh-TW / en）檢查通過");
   assert.equal(doneDay1.quests.every((q) => q.claimed), true, "3 項任務應全數完成並領獎");
   assert.equal(doneDay1.bonusClaimed, true, "應領取全完成獎勵");
   const goldAfterClaim = g1.world.gold;
-  const essAfterClaim = g1.save.essences.reduce((s, e) => s + e.count, 0);
+  assert.equal(g1.save.essences.length, 0, "每日任務不可再發放精華");
   env3.loader.destroy();
 
   // 同日再次重開：不可重複領獎
@@ -337,7 +354,7 @@ console.log("✔ 三個 mod 清單驗證與語系（zh-TW / en）檢查通過");
   env4.loader.load([dailyQuests]);
   env4.loader.pump(100);
   assert.equal(g1.world.gold, goldAfterClaim, "同日重開不可重複發金幣");
-  assert.equal(g1.save.essences.reduce((s, e) => s + e.count, 0), essAfterClaim, "同日重開不可重複發精華");
+  assert.equal(g1.save.essences.length, 0, "同日重開不可發精華");
 
   // 隔日換日（2026-12-27）：產生新任務且連續天數 +1
   env4.setDate(Date.parse("2026-12-27T09:00:00"));
@@ -484,6 +501,21 @@ function makeRealisticGame({ speed = 10, terrorTier = 100 } = {}) {
       this.clearing = { at: this.world.time };
       this.director.cleared = true;
     }
+    bossFell() { this.bossFellCalls = (this.bossFellCalls || 0) + 1; }
+    victory() { this.victoryCalls = (this.victoryCalls || 0) + 1; }
+    tierVictory() { this.tierVictoryCalls = (this.tierVictoryCalls || 0) + 1; }
+    leaveTier() { this.leaveTierCalls = (this.leaveTierCalls || 0) + 1; }
+    leaveRun() {
+      this.leaveRunCalls = (this.leaveRunCalls || 0) + 1;
+      if (this.state === "paused") {
+        if (this.world?.terror && this.save?.terror?.sorceress) {
+          this.save.terror.sorceress.left = true;
+        }
+        this.save.gold += Math.max(0, Math.floor(this.world?.gold || 0));
+        this.camp = {};
+        this.state = "camp";
+      }
+    }
     killEnemy(e) {
       e.dead = true;
       e.life = 0;
@@ -561,9 +593,20 @@ function makeRealisticGame({ speed = 10, terrorTier = 100 } = {}) {
     }
   }
   assert.equal(env.storageMap.get("d2mods:data:community.boss-rush").record.roundsCleared, 1);
-  assert.ok(g.clearing || g.world.events.some((e) => e.type === "actCleared"), "打完 14 隻後應放行通關離場");
+  assert.equal(env.loader.activeRunMode().resting, true, "打完 14 隻後應先進入 8 秒撿裝倒數");
+  assert.equal(g.leaveRunCalls || 0, 0, "8 秒未滿前不可離場");
+  g.world.time += 8;
+  env.loader.pump(20000);
+  assert.equal(g.leaveRunCalls, 1, "8 秒撿裝倒數結束後應走 leaveRun 回營地");
+  assert.equal(g.state, "camp");
+  assert.equal(g.actClearedCalls, 0, "不可呼叫 actCleared");
+  assert.equal(g.bossFellCalls || 0, 0, "不可呼叫 bossFell");
+  assert.equal(g.victoryCalls || 0, 0, "不可呼叫 victory");
+  assert.equal(g.tierVictoryCalls || 0, 0, "不可呼叫 tierVictory");
+  assert.equal(g.leaveTierCalls || 0, 0, "不可呼叫 leaveTier");
+  assert.equal(g.clearing, null, "不可建立 clearing");
   env.loader.destroy();
-  console.log("✔ 擬真頭目連戰（A/C：停時、清場、uid、14 隻打完才離場）通過");
+  console.log("✔ 擬真頭目連戰（A/C：停時、清場、uid、8 秒撿裝、不記通關離場）通過");
 }
 
 // 6b. 問題 B：無盡模式 — 不換幕不通關、時間在 30..330 循環、原生＋增援怪量 60->200、全域新敵人只套一次倍率、每 5 波頭目
@@ -629,4 +672,355 @@ function makeRealisticGame({ speed = 10, terrorTier = 100 } = {}) {
   console.log("✔ 結算理由區分（clear/dead/left/worldChanged）通過");
 }
 
-console.log("全部 D:\\d2-survivors-mods 測試通過");
+// 7. 雙語提示（zh-TW / zh-CN 中文、en/ja 英文）與頭目譯名、頭目連戰通關後重開下一輪
+{
+  const g = makeRealisticGame({ speed: 10, terrorTier: 100 });
+  const env = makeEnv(g);
+  env.root.__d2uiLang = "zh-TW";
+  env.loader.load([bossRush]);
+  env.loader.pump(0);
+  const lastBanner = () => env.banners[env.banners.length - 1] || "";
+  assert.match(lastBanner(), /女伯爵/, "zh-TW 應顯示官方頭目譯名女伯爵");
+  env.root.__d2uiLang = "en";
+  env.loader.pump(100);
+  assert.match(lastBanner(), /The Countess/, "en 應顯示英文頭目名");
+  assert.match(lastBanner(), /Boss Rush/, "en 應顯示英文提示");
+  env.root.__d2uiLang = "ja";
+  env.loader.pump(200);
+  assert.match(lastBanner(), /Boss Rush/, "非中文語系應顯示英文提示");
+  env.root.__d2uiLang = "zh-CN";
+  env.loader.pump(300);
+  assert.match(lastBanner(), /头目连战/, "zh-CN 應顯示簡中提示");
+
+  // 模擬打完 14 隻後先進入 8 秒撿裝倒數，再以 leaveRun 回營地，接著換新 world 應能開啟第二輪
+  for (let idx = 0; idx < 14; idx++) {
+    const alive = g.world.enemies.filter((e) => !e.dead && e.rank !== "breakable");
+    g.killEnemy(alive[alive.length - 1]);
+    g.tick(1);
+    env.loader.pump(1000 + idx * 1000);
+    if (idx < 13) { g.world.time += 6; env.loader.pump(1500 + idx * 1000); }
+  }
+  assert.equal(env.loader.activeRunMode().resting, true);
+  g.world.time += 8;
+  env.loader.pump(16000);
+  assert.equal(g.leaveRunCalls, 1, "頭目連戰打完並等 8 秒後應走 leaveRun 回營地");
+  assert.equal(g.clearing, null, "不可進入 clearing 通關畫面");
+  assert.equal(g.actClearedCalls, 0);
+  g.newWorld(2000);
+  env.loader.pump(20000);
+  assert.equal(env.loader.activeRunMode().wave, 1, "回營／重開後應自動開下一輪");
+  assert.ok(g.world.enemies.some((e) => !e.dead && e.monster === "corruptrogue3"), "新一輪應從第 1 隻頭目重新開始");
+  env.loader.destroy();
+
+  const g2 = makeRealisticGame({ speed: 10, terrorTier: 100 });
+  const env2 = makeEnv(g2);
+  env2.root.__d2uiLang = "en";
+  env2.loader.load([endless, dailyQuests]);
+  env2.loader.pump(0);
+  const recent = env2.banners.slice(-2).join("\n");
+  assert.match(recent, /Endless Mode/, "無盡模式 en 應顯示英文");
+  assert.match(recent, /Daily Quests/, "每日任務 en 應顯示英文");
+  env2.loader.destroy();
+  console.log("✔ 雙語提示、頭目譯名與頭目連戰再開下一輪通過");
+}
+
+// 8. 存檔不變形測試：以帶 data 欄位的載入器跑完三個 mod 完整流程，比對 save 前後與 localStorage
+{
+  function makeSharedCheckEnv(game) {
+    const ls = new Map();
+    const doc = {
+      body: { children: [], appendChild(el) { this.children.push(el); } },
+      createElement(tag) {
+        const el = {
+          tag, style: {}, textContent: "", children: [], firstChild: null,
+          attachShadow() {
+            const sr = {
+              children: [],
+              get firstChild() { return this.children[0] || null; },
+              appendChild(c) { this.children.push(c); },
+              removeChild(c) { this.children = this.children.filter((x) => x !== c); },
+            };
+            el._shadow = sr;
+            return sr;
+          },
+          appendChild(c) { this.children.push(c); this.firstChild = this.children[0] || null; },
+          removeChild(c) { this.children = this.children.filter((x) => x !== c); this.firstChild = this.children[0] || null; },
+          remove() { doc.body.children = doc.body.children.filter((x) => x !== this); },
+        };
+        return el;
+      },
+    };
+    let clock = 0;
+    const root = {
+      __d2autobotGame: game,
+      __d2gameBuild: "20261224.1",
+      sessionStorage: { getItem: () => null },
+      localStorage: { getItem: (k) => ls.get(k) ?? null, setItem: (k, v) => ls.set(k, v), removeItem: (k) => ls.delete(k) },
+      document: doc,
+    };
+    const loader = modsLib.createModLoader({
+      root,
+      manualLoop: true,
+      now: () => clock,
+      dateNow: () => Date.parse("2026-12-26T12:00:00"),
+      tickMs: 0,
+    });
+    return { loader, ls, advanceClock(ms) { clock += ms; } };
+  }
+
+  function makeFullSave() {
+    return {
+      mode: "sc",
+      gold: 1000,
+      essences: [{ id: "e-orig", base: "Larzuk's Essence", type: "essence", count: 1 }],
+      items: [{ id: "i-orig", base: "shako" }],
+      unlocked: { sorceress: "hell" },
+      bestTimes: { normal: 1200, nightmare: 1800, hell: 2400 },
+      terror: { sorceress: { cleared: 10, open: 10, playing: 0, offers: [{ tier: 10 }] } },
+    };
+  }
+
+  // (a) 無盡模式 + 每日任務
+  const gA = makeRealisticGame({ speed: 10, terrorTier: 100 });
+  gA.save = makeFullSave();
+  const saveBeforeA = JSON.parse(JSON.stringify(gA.save));
+  const envA = makeSharedCheckEnv(gA);
+  envA.loader.load([{ ...endless, data: {} }, { ...dailyQuests, data: {} }]);
+  envA.loader.pump(0);
+  gA.world.time = 600;
+  gA.world.kills = 5000;
+  gA.world.gold = 500000;
+  gA.world.boss = { kind: "andariel", name: "Andariel", dead: true, life: 0, maxLife: 1000 };
+  envA.loader.pump(100);
+  gA.state = "paused";
+  gA.leaveRun();
+  const saveAfterA = JSON.parse(JSON.stringify(gA.save));
+  const { gold: _gA0, terror: _tA0, ...restBeforeA } = saveBeforeA;
+  const { gold: _gA1, terror: _tA1, ...restAfterA } = saveAfterA;
+  assert.deepEqual(restAfterA, restBeforeA, "無盡＋每日任務後，除金幣（及正常離場的 terror.left）外不可變動任何存檔欄位");
+  assert.ok(saveAfterA.gold > saveBeforeA.gold, "金幣應有增加");
+  const jsonA = JSON.stringify(saveAfterA);
+  assert.equal(jsonA.includes("d2mod"), false, "存檔不可含 d2mod");
+  assert.equal(jsonA.includes("community."), false, "存檔不可含 community.");
+  assert.equal(envA.ls.size, 0, "有 data 欄位時 localStorage 不可新增任何鍵");
+  assert.ok(envA.loader.exportData().rev > 0, "exportData().rev 應大於 0");
+  envA.loader.destroy();
+
+  // (b) 頭目連戰（完整 14 隻 + 8 秒撿裝 + 不記通關離場）
+  const gB = makeRealisticGame({ speed: 10, terrorTier: 100 });
+  gB.save = makeFullSave();
+  const saveBeforeB = JSON.parse(JSON.stringify(gB.save));
+  const envB = makeSharedCheckEnv(gB);
+  envB.loader.load([{ ...bossRush, data: {} }]);
+  envB.loader.pump(0);
+  for (let idx = 0; idx < 14; idx++) {
+    const alive = gB.world.enemies.filter((e) => !e.dead && e.rank !== "breakable");
+    gB.killEnemy(alive[alive.length - 1]);
+    gB.tick(1);
+    envB.loader.pump(1000 + idx * 1000);
+    if (idx < 13) { gB.world.time += 6; envB.loader.pump(1500 + idx * 1000); }
+  }
+  gB.world.time += 8;
+  envB.loader.pump(20000);
+  assert.equal(gB.leaveRunCalls, 1);
+  assert.equal(gB.actClearedCalls, 0);
+  assert.equal(gB.bossFellCalls || 0, 0);
+  assert.equal(gB.victoryCalls || 0, 0);
+  assert.equal(gB.tierVictoryCalls || 0, 0);
+  assert.equal(gB.leaveTierCalls || 0, 0);
+  const saveAfterB = JSON.parse(JSON.stringify(gB.save));
+  const { gold: _gB0, terror: _tB0, ...restBeforeB } = saveBeforeB;
+  const { gold: _gB1, terror: _tB1, ...restAfterB } = saveAfterB;
+  assert.deepEqual(restAfterB, restBeforeB, "頭目連戰後，除金幣與正常 leaveRun 標記外不可變動任何存檔欄位");
+  assert.deepEqual(
+    saveAfterB.terror,
+    { sorceress: { ...saveBeforeB.terror.sorceress, left: true } },
+    "頭目連戰離場應只比照手動 leaveRun 標記 terror.left",
+  );
+  const jsonB = JSON.stringify(saveAfterB);
+  assert.equal(jsonB.includes("d2mod"), false, "存檔不可含 d2mod");
+  assert.equal(jsonB.includes("community."), false, "存檔不可含 community.");
+  assert.equal(envB.ls.size, 0, "有 data 欄位時 localStorage 不可新增任何鍵");
+  envB.loader.destroy();
+
+  // (c) 專家模式預設不啟動無盡與頭目連戰，每日任務不受影響
+  const gHC = makeRealisticGame({ speed: 10, terrorTier: 100 });
+  gHC.save = { ...makeFullSave(), mode: "hc" };
+  const envHC = makeSharedCheckEnv(gHC);
+  const resHC = envHC.loader.load([{ ...endless, data: {} }, { ...dailyQuests, data: {} }]);
+  assert.deepEqual(resHC.loaded, ["community.daily-quests"]);
+  assert.equal(resHC.rejected.find((r) => r.id === "community.endless-mode").hardcoreBlocked, true);
+  const resHC2 = envHC.loader.load([{ ...bossRush, data: {} }]);
+  assert.deepEqual(resHC2.loaded, []);
+  assert.equal(resHC2.rejected[0].hardcoreBlocked, true);
+  envHC.loader.destroy();
+  console.log("✔ 存檔不變形、無 localStorage 殘留、專家模式預設不啟動通過");
+}
+
+// 9. autoModes 宣告與專屬模式決策表（endless-mode/survive、boss-rush/duel、daily-quests 無模式）
+{
+  assert.equal(endless.manifest.autoModes?.length, 1);
+  assert.equal(endless.manifest.autoModes[0].id, "survive");
+  assert.equal(endless.manifest.autoModes[0].base, "fixedTier");
+  assert.deepEqual(endless.manifest.autoModes[0].settings, ["leaveAtWave", "leaveWhenNoPotions"]);
+
+  assert.equal(bossRush.manifest.autoModes?.length, 1);
+  assert.equal(bossRush.manifest.autoModes[0].id, "duel");
+  assert.equal(bossRush.manifest.autoModes[0].base, "fixedTier");
+  assert.deepEqual(bossRush.manifest.autoModes[0].settings, ["rounds", "restSec", "clearLootSec"]);
+
+  assert.equal(dailyQuests.manifest.autoModes, undefined, "每日任務不可宣告 autoModes");
+
+  // (a) survive 決策表
+  const gE = makeFakeGame();
+  gE.world.player = { x: 0, y: 0, life: 1000, maxLife: 1000, level: 50, xp: 0 };
+  gE.world.belt = { rows: 4, columns: [["healing"], [], [], []] };
+  const envE = makeEnv(gE, { tickMs: 0 });
+  let autoE = { progressEnabled: true, modMode: "community.endless-mode/survive" };
+  const loaderE = modsLib.createModLoader({
+    root: envE.root, manualLoop: true, now: () => envE._clock || 0, dateNow: () => Date.parse("2026-12-26T12:00:00"),
+    tickMs: 0, getAutobotState: () => autoE,
+  });
+  const setClockE = (ms) => { envE._clock = ms; };
+  setClockE(0);
+  loaderE.load([{ ...endless, data: {}, settings: { leaveAtWave: 3, leaveWhenNoPotions: true } }]);
+  loaderE.pump(0);
+
+  // 正常無頭目少量怪
+  const pNorm = loaderE.planAutoMode("community.endless-mode/survive");
+  assert.equal(pNorm.goal, "auto");
+  assert.equal(pNorm.leave, null);
+
+  // 小怪多：拉大距離
+  for (let i = 0; i < 10; i++) gE.world.enemies.push({ kind: "fallen", rank: "normal", x: 100, y: 100, life: 100, maxLife: 100, damage: 10, dead: false });
+  setClockE(300);
+  const pCrowd = loaderE.planAutoMode("community.endless-mode/survive");
+  assert.ok(pCrowd.keepDistance >= 300, `小怪多時應保持距離，實際 ${pCrowd.keepDistance}`);
+
+  // 有頭目：優先打頭目
+  gE.world.boss = { kind: "diablo", rank: "actBoss", x: 250, y: 0, life: 5000, maxLife: 5000, damage: 100, dead: false };
+  gE.world.enemies.push(gE.world.boss);
+  setClockE(600);
+  const pBoss = loaderE.planAutoMode("community.endless-mode/survive");
+  assert.equal(pBoss.goal, "boss");
+  assert.equal(pBoss.leave, null);
+
+  // 血量低但還有藥水：拉開距離，不離場
+  gE.world.player.life = 400;
+  setClockE(900);
+  const pLowHp = loaderE.planAutoMode("community.endless-mode/survive");
+  assert.ok(pLowHp.keepDistance >= 340, "低血量應先拉開距離");
+  assert.equal(pLowHp.leave, null, "還有藥水不可離場");
+
+  // 沒治療藥水且血量低於 50%：離場結算
+  gE.world.belt.columns = [[], [], ["mana"], []];
+  setClockE(1200);
+  const pNoPot = loaderE.planAutoMode("community.endless-mode/survive");
+  assert.ok(pNoPot.leave && pNoPot.leave.reason, "沒藥水且低血應回傳 leave");
+  gE.state = "camp";
+  gE.camp = {};
+  loaderE.pump(1300);
+  const recNoPot = loaderE.exportData().data["community.endless-mode"].record;
+  assert.equal(recNoPot.recent[0].reason, "noPotions");
+
+  // 達到 leaveAtWave：離場結算
+  gE.world = { ...gE.world, time: 500, actStart: 500, player: { x: 0, y: 0, life: 1000, maxLife: 1000 }, belt: { rows: 4, columns: [["healing"]] }, enemies: [], boss: null };
+  gE.state = "playing";
+  gE.camp = null;
+  loaderE.pump(1400);
+  gE.world.time = 630; // elapsedSec = 130 -> wave 3
+  loaderE.pump(1500);
+  setClockE(1600);
+  const pWave = loaderE.planAutoMode("community.endless-mode/survive");
+  assert.ok(pWave.leave && pWave.leave.reason, "達 leaveAtWave 應回傳 leave");
+  gE.state = "camp";
+  gE.camp = {};
+  loaderE.pump(1700);
+  const recWave = loaderE.exportData().data["community.endless-mode"].record;
+  assert.equal(recWave.recent[0].reason, "targetWave");
+  assert.equal(recWave.recent[0].wave, 3);
+  loaderE.destroy();
+
+  // (b) duel 決策表
+  const gB = makeFakeGame();
+  gB.world.player = { x: 12, y: 34, life: 1000, maxLife: 1000, level: 50, xp: 0 };
+  const envB = makeEnv(gB, { tickMs: 0 });
+  const loaderB = modsLib.createModLoader({
+    root: envB.root, manualLoop: true, now: () => envB._clock || 0, dateNow: () => Date.parse("2026-12-26T12:00:00"),
+    tickMs: 0, getAutobotState: () => ({ progressEnabled: true, modMode: "community.boss-rush/duel" }),
+  });
+  const setClockB = (ms) => { envB._clock = ms; };
+  setClockB(0);
+  loaderB.load([{ ...bossRush, data: {}, settings: { rounds: 1, restSec: 5, clearLootSec: 8 } }]);
+  loaderB.pump(0);
+  // 召喚第 1 隻頭目並賦予座標，即使 world.boss 被覆蓋也鎖定召喚頭目
+  const summoned = gB._spawnedBosses[0];
+  summoned.x = 400;
+  summoned.y = 500;
+  gB.world.boss = { kind: "zombie", rank: "boss", x: 1, y: 1, life: 100, maxLife: 100, dead: false };
+  setClockB(100);
+  const dBoss = loaderB.planAutoMode("community.boss-rush/duel");
+  assert.deepEqual(dBoss.goal, { x: 400, y: 500 }, "duel 應鎖定目前召喚的頭目座標");
+
+  // 擊殺頭目進入 5 秒休息：前段撿物，後段回到開闊處等待
+  summoned.dead = true;
+  summoned.life = 0;
+  loaderB.pump(200);
+  setClockB(400);
+  const dRestLoot = loaderB.planAutoMode("community.boss-rush/duel");
+  assert.equal(dRestLoot.goal, "loot", "休息前段應撿東西");
+
+  gB.world.time += 4; // 剩 1 秒
+  setClockB(700);
+  const dRestWait = loaderB.planAutoMode("community.boss-rush/duel");
+  assert.deepEqual(dRestWait.goal, { x: 12, y: 34 }, "休息後段應回到開闊處等待");
+
+  // 打完 14 隻進入 8 秒撿裝：plan 回 loot
+  for (let idx = 1; idx < 14; idx++) {
+    gB.world.time += 6;
+    loaderB.pump(1000 + idx * 100);
+    const cur = gB._spawnedBosses[idx];
+    cur.dead = true;
+    cur.life = 0;
+    loaderB.pump(1050 + idx * 100);
+  }
+  setClockB(5000);
+  const dFinalLoot = loaderB.planAutoMode("community.boss-rush/duel");
+  assert.equal(dFinalLoot.goal, "loot", "打完一輪撿裝期間應回 loot");
+  loaderB.destroy();
+  console.log("✔ 無盡 survive 與頭目 duel 專屬模式決策表通過");
+}
+
+// 所有 mod 與範例的清單都要合格，而且有中英文玩法說明
+{
+  const root = { document: null };
+  const check = modsLib.validateManifest || modsLib.createModLoader({ root, manualLoop: true }).validateManifest;
+  for (const base of ["mods", "examples"]) for (const dir of fs.readdirSync(path.join(MODS_ROOT, base))) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(MODS_ROOT, base, dir, "mod.json"), "utf8"));
+    const result = check(manifest);
+    assert.deepEqual(result.errors, [], `${base}/${dir} 的 mod.json 不合格`);
+    assert.ok(manifest.guide["zh-TW"].length && manifest.guide.en.length, dir);
+    assert.ok(fs.existsSync(path.join(MODS_ROOT, base, dir, manifest.entry)));
+    assert.equal(manifest.save, "shared");
+  }
+  console.log("✔ 所有 mod 與範例清單合格");
+}
+// 範例 mod：時間到發金幣並回營地
+{
+  const g = makeFakeGame();
+  const dir = path.join(MODS_ROOT, "examples/gold-rush");
+  const loader = modsLib.createModLoader({ root: { __d2autobotGame: g }, manualLoop: true });
+  let left = 0;
+  g.leaveRun = () => { left++; g.camp = {}; g.state = "camp"; };
+  assert.equal(loader.load([{ manifest: JSON.parse(fs.readFileSync(path.join(dir, "mod.json"), "utf8")), source: fs.readFileSync(path.join(dir, "main.js"), "utf8"), data: {} }]).ok, true);
+  loader.pump(1000);
+  g.world.kills = 40; g.kills = 40; g.world.time = 60; loader.pump(2000);
+  assert.equal(left, 0);
+  g.world.time = 200; loader.pump(3000);
+  assert.equal(left, 1, "時間到要回營地");
+  assert.equal(loader.exportData().data["example.gold-rush"].best > 0, true);
+  loader.destroy();
+  console.log("✔ 範例 mod（限時搶金）通過");
+}
+
+console.log("全部測試通過");

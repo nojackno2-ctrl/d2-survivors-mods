@@ -1,7 +1,29 @@
 // 每日任務（community.daily-quests）：純唯讀觀測，依本機日期決定性產生 3 個任務，完成後自動領獎並防重複領獎。
-const ESSENCE_TERROR = "Burning Essence of Terror";
-const ESSENCE_LARZUK = "Larzuk's Essence";
+function uiLang(api) {
+  const raw = String(api?.lang ?? api?.ctx?.lang ?? "zh-TW");
+  return raw === "zh-TW" || raw === "zh-CN" ? raw : "en";
+}
 
+function tr(api, zhTW, zhCN, en) {
+  const lang = uiLang(api);
+  if (lang === "zh-TW") return zhTW;
+  if (lang === "zh-CN") return zhCN;
+  return en;
+}
+
+const QUEST_LABELS = {
+  kill: { "zh-TW": "擊殺怪物", "zh-CN": "击杀怪物", en: "Kill monsters" },
+  boss: { "zh-TW": "擊敗頭目", "zh-CN": "击败头目", en: "Defeat bosses" },
+  gold: { "zh-TW": "收集金幣", "zh-CN": "收集金币", en: "Collect gold" },
+  clear: { "zh-TW": "通關恐怖層", "zh-CN": "通关恐怖层", en: "Clear Terror tier" },
+  survive: { "zh-TW": "累計生存（秒）", "zh-CN": "累计生存（秒）", en: "Survive (sec)" },
+};
+
+function questLabel(api, q) {
+  const entry = QUEST_LABELS[q.id];
+  if (entry) return entry[uiLang(api)] || entry.en;
+  return q.label || q.id;
+}
 function fnv1a32(str) {
   let h = 2166136261;
   for (let i = 0; i < str.length; i++) {
@@ -34,7 +56,7 @@ function buildPool(lv, api) {
       id: "boss",
       label: "擊敗頭目",
       target: api.settings.get("bossBase") + Math.floor(safeLv / Math.max(1, api.settings.get("bossLvStep"))),
-      reward: { essence: ESSENCE_TERROR, count: Math.round(api.settings.get("bossEssenceReward")) },
+      reward: { gold: Math.round(api.settings.get("bossGoldReward")) },
     },
     {
       id: "gold",
@@ -46,7 +68,7 @@ function buildPool(lv, api) {
       id: "clear",
       label: "通關恐怖層",
       target: Math.round(api.settings.get("clearTarget")),
-      reward: { essence: ESSENCE_LARZUK, count: Math.round(api.settings.get("clearEssenceReward")) },
+      reward: { gold: Math.round(api.settings.get("clearGoldReward")) },
     },
     {
       id: "survive",
@@ -135,10 +157,8 @@ function ensureDateState(ctx, api) {
 
 function grantReward(reward, api) {
   if (!reward || typeof reward !== "object") return false;
-  let ok = false;
-  if (reward.gold > 0) ok = api.reward.gold(reward.gold).ok || ok;
-  if (reward.essence && reward.count > 0) ok = api.reward.essence(reward.essence, reward.count).ok || ok;
-  return ok;
+  if (reward.gold > 0) return api.reward.gold(reward.gold).ok;
+  return false;
 }
 
 function checkAndClaim(api) {
@@ -148,7 +168,13 @@ function checkAndClaim(api) {
       q.progress = q.target;
       q.claimed = true;
       grantReward(q.reward, api);
-      api.log.info(`任務完成並領獎：${q.label}（${q.target}）`);
+      const qName = questLabel(api, q);
+      api.log.info(tr(
+        api,
+        `任務完成並領獎：${qName}（${q.target}）`,
+        `任务完成并领奖：${qName}（${q.target}）`,
+        `Quest completed & claimed: ${qName} (${q.target})`,
+      ));
       changed = true;
     }
   }
@@ -161,10 +187,13 @@ function checkAndClaim(api) {
       if (!state.claimedDates.includes(state.date)) state.claimedDates.push(state.date);
       state.totalDone++;
       const bonusGold = Math.round(api.settings.get("bonusGold"));
-      const bonusEss = Math.round(api.settings.get("bonusEssence"));
       if (bonusGold > 0) api.reward.gold(bonusGold);
-      if (bonusEss > 0) api.reward.essence(ESSENCE_TERROR, bonusEss);
-      api.log.info(`今日 3 項任務全完成！額外獎勵 金幣 +${bonusGold}、精華 +${bonusEss}`);
+      api.log.info(tr(
+        api,
+        `今日 ${state.quests.length} 項任務全完成！額外獎勵 金幣 +${bonusGold}`,
+        `今日 ${state.quests.length} 项任务全完成！额外奖励 金币 +${bonusGold}`,
+        `All ${state.quests.length} daily quests completed! Bonus: Gold +${bonusGold}`,
+      ));
       changed = true;
     }
   }
@@ -191,12 +220,12 @@ function renderHud(api) {
     api.ui.setBanner([]);
     return;
   }
-  const lines = [`每日任務（${state.date}）`];
+  const lines = [tr(api, `每日任務（${state.date}）`, `每日任务（${state.date}）`, `Daily Quests (${state.date})`)];
   for (const q of state.quests) {
     const mark = q.claimed ? "[✓]" : "[ ]";
-    lines.push(`${mark} ${q.label} ${Math.floor(q.progress)}/${q.target}`);
+    lines.push(`${mark} ${questLabel(api, q)} ${Math.floor(q.progress)}/${q.target}`);
   }
-  if (state.bonusClaimed) lines.push("★ 全完成獎勵已領取");
+  if (state.bonusClaimed) lines.push(tr(api, "★ 全完成獎勵已領取", "★ 全完成奖励已领取", "★ Bonus reward claimed"));
   api.ui.setBanner(lines);
 }
 
@@ -218,7 +247,7 @@ export default {
     ensureDateState(ctx, api);
     syncBaselines(ctx);
     renderHud(api);
-    api.log.info(`每日任務已載入（${state.date}）`);
+    api.log.info(tr(api, `每日任務已載入（${state.date}）`, `每日任务已加载（${state.date}）`, `Daily Quests loaded (${state.date})`));
     api.onCleanup(() => {
       if (state && tracker?.dirty) {
         api.storage.set("state", state);
@@ -311,6 +340,6 @@ export default {
     api.ui.setBanner([]);
     state = null;
     tracker = null;
-    api.log.info("每日任務已卸載");
+    api.log.info(tr(api, "每日任務已卸載", "每日任务已卸载", "Daily Quests unloaded"));
   },
 };

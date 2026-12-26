@@ -3,47 +3,239 @@
   "specVersion": "0.2.0",
   "id": "community.endless-mode",
   "version": "1.0.0",
-  "authors": ["Community"],
+  "authors": [
+    "Community"
+  ],
   "stage": "script",
+  "save": "shared",
   "entry": "main.js",
-  "names": {
-    "zh-TW": "無盡模式",
-    "en": "Endless Mode"
+  "names": { "zh-TW": "無盡模式", "en": "Endless Mode" },
+  "descriptions": { "zh-TW": "同一個戰場一直打下去，一波比一波強，看你能撐到第幾波。", "en": "One battlefield, endless waves that keep getting stronger. See how long you last." },
+  "guide": {
+    "zh-TW": [
+      "從營地傳送點的「Mod」進入無盡模式，在同一個戰場一直打下去，不會換幕也不會通關。",
+      "每 60 秒進入下一波，怪物的血量、傷害和數量會越來越高。",
+      "每 5 波出現一隻頭目，並發一次金幣獎勵，波次越高給越多。",
+      "陣亡或自己離開就結算，記錄最高波次、存活時間和擊殺數。",
+      "自動戰鬥選「無盡模式（mod）」會自己拉開距離繞場、優先打頭目；可設定打到第幾波回營，或藥水用完就回營補給。",
+      "中途離開和原版一樣：這一局的經驗不保留，撿到的裝備和金幣會留下。關掉 mod 後可以用同一份存檔玩原版。",
+      "專家角色陣亡會真的死亡，所以專家模式預設不開放，可在設定中自行打開。"
+    ],
+    "en": [
+      "Enter from the \"Mod\" entry at the camp waypoint. You fight on a single battlefield with no act change and no victory screen.",
+      "A new wave starts every 60 seconds. Monster life, damage and numbers keep rising.",
+      "A boss appears every 5 waves along with a gold reward that grows with the wave.",
+      "The run is scored when you die or leave: best wave, time survived and kills.",
+      "Auto battle has its own \"Endless Mode (mod)\" option that kites and focuses bosses. You can set a wave to return at, or return when potions run out.",
+      "Leaving works like the base game: experience from the run is not kept, but items and gold you picked up are. Turn the mod off and keep playing the same save.",
+      "Death is permanent for hardcore characters, so hardcore is off by default. You can allow it in the settings."
+    ]
   },
-  "descriptions": {
-    "zh-TW": "停住單幕倒數，在單一戰場連續迎戰逐步強化的波次並記錄最佳成績。",
-    "en": "Freezes the act timer for continuous single-arena endless waves with personal best tracking."
-  },
+  "waypoint": [
+    {
+      "id": "start",
+      "names": { "zh-TW": "無盡模式", "en": "Endless Mode" },
+      "descriptions": { "zh-TW": "一波比一波強，看能撐多久", "en": "Waves keep getting stronger. How long can you last?" },
+      "base": {
+        "kind": "terror"
+      },
+      "tierPicker": true
+    }
+  ],
   "game": {
     "minBuild": "20261224.1",
     "maxBuild": "20261224.1",
     "testedBuilds": []
   },
   "declares": {
-    "writes": ["world.actStart"],
-    "hooks": ["runMode"],
-    "events": ["onLoad", "onWorldStart", "onTick", "onUnload"]
+    "writes": [
+      "world.actStart"
+    ],
+    "hooks": [
+      "runMode"
+    ],
+    "events": [
+      "onLoad",
+      "onWorldStart",
+      "onTick",
+      "onUnload"
+    ]
   },
-  "permissions": ["log", "settings", "storage", "reward", "run", "director", "ui"],
+  "permissions": [
+    "log",
+    "settings",
+    "storage",
+    "reward",
+    "run",
+    "director",
+    "ui"
+  ],
+  "autoModes": [
+    {
+      "id": "survive",
+      "names": {
+        "zh-TW": "無盡生存",
+        "zh-CN": "无尽生存",
+        "en": "Endless Survival"
+      },
+      "descriptions": {
+        "zh-TW": "小怪多時拉開距離繞場、優先打頭目，血量或藥水不足時後撤；可設定目標波次或沒藥水自動離場補給。",
+        "zh-CN": "小怪多时拉开距离绕场、优先打头目，血量或药水不足时后撤；可设定目标波次或没药水自动离场补给。",
+        "en": "Kites large crowds, prioritizes bosses, backs off when low on HP or potions, and can leave to restock at a target wave or when out of potions."
+      },
+      "base": "fixedTier",
+      "settings": [
+        "leaveAtWave",
+        "leaveWhenNoPotions"
+      ]
+    }
+  ],
   "settings": [
-    { "key": "waveSec", "type": "number", "default": 60, "min": 10, "max": 300 },
-    { "key": "hpLinear", "type": "number", "default": 0.12, "min": 0, "max": 2 },
-    { "key": "hpQuad", "type": "number", "default": 0.008, "min": 0, "max": 0.2 },
-    { "key": "dmgLinear", "type": "number", "default": 0.06, "min": 0, "max": 1 },
-    { "key": "reinforceSec", "type": "number", "default": 30, "min": 5, "max": 120 },
-    { "key": "baseTargetEnemies", "type": "number", "default": 60, "min": 10, "max": 300 },
-    { "key": "enemiesPerWave", "type": "number", "default": 15, "min": 0, "max": 100 },
-    { "key": "maxTargetEnemies", "type": "number", "default": 200, "min": 20, "max": 400 },
-    { "key": "bossEveryWaves", "type": "number", "default": 5, "min": 0, "max": 50 },
-    { "key": "goldEveryWaves", "type": "number", "default": 5, "min": 0, "max": 50 },
-    { "key": "goldPerWave", "type": "number", "default": 5000, "min": 0, "max": 100000 },
-    { "key": "goldCapPerReward", "type": "number", "default": 50000, "min": 0, "max": 1000000 },
-    { "key": "essenceEveryWaves", "type": "number", "default": 10, "min": 0, "max": 100 },
-    { "key": "recentLimit", "type": "number", "default": 10, "min": 1, "max": 50 },
-    { "key": "alignActStart", "type": "boolean", "default": true },
-    { "key": "scaleSpawnedStats", "type": "boolean", "default": true },
-    { "key": "autoClearCorpses", "type": "boolean", "default": false },
-    { "key": "reportAutobotProgress", "type": "boolean", "default": true },
-    { "key": "showBanner", "type": "boolean", "default": true }
+    {
+      "key": "waveSec",
+      "type": "number",
+      "default": 60,
+      "min": 10,
+      "max": 300,
+      "names": { "zh-TW": "每波秒數", "en": "Seconds per wave" }
+    },
+    {
+      "key": "hpLinear",
+      "type": "number",
+      "default": 0.12,
+      "min": 0,
+      "max": 2,
+      "names": { "zh-TW": "每波血量增加", "en": "Life gain per wave" }
+    },
+    {
+      "key": "dmgLinear",
+      "type": "number",
+      "default": 0.06,
+      "min": 0,
+      "max": 1,
+      "names": { "zh-TW": "每波傷害增加", "en": "Damage gain per wave" }
+    },
+    {
+      "key": "baseTargetEnemies",
+      "type": "number",
+      "default": 60,
+      "min": 10,
+      "max": 300,
+      "names": { "zh-TW": "起始怪物數量", "en": "Starting monster count" }
+    },
+    {
+      "key": "enemiesPerWave",
+      "type": "number",
+      "default": 15,
+      "min": 0,
+      "max": 100,
+      "names": { "zh-TW": "每波增加怪物", "en": "Extra monsters per wave" }
+    },
+    {
+      "key": "maxTargetEnemies",
+      "type": "number",
+      "default": 200,
+      "min": 20,
+      "max": 400,
+      "names": { "zh-TW": "怪物數量上限", "en": "Maximum monsters" }
+    },
+    {
+      "key": "bossEveryWaves",
+      "type": "number",
+      "default": 5,
+      "min": 0,
+      "max": 50,
+      "names": { "zh-TW": "幾波出現頭目（0＝不出現）", "en": "Waves between bosses (0 = none)" }
+    },
+    {
+      "key": "goldEveryWaves",
+      "type": "number",
+      "default": 5,
+      "min": 0,
+      "max": 50,
+      "names": { "zh-TW": "幾波發一次金幣（0＝不發）", "en": "Waves between gold rewards (0 = none)" }
+    },
+    {
+      "key": "goldPerWave",
+      "type": "number",
+      "default": 5000,
+      "min": 0,
+      "max": 100000,
+      "names": { "zh-TW": "金幣獎勵（乘上波數）", "en": "Gold reward (times wave)" }
+    },
+    {
+      "key": "leaveAtWave",
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 9999,
+      "names": { "zh-TW": "自動戰鬥打到第幾波回營（0＝不限）", "en": "Auto battle returns at wave (0 = never)" }
+    },
+    {
+      "key": "leaveWhenNoPotions",
+      "type": "boolean",
+      "default": true,
+      "names": { "zh-TW": "藥水用完且血量低時回營", "en": "Return when out of potions and low on life" }
+    },
+    {
+      "key": "showBanner",
+      "type": "boolean",
+      "default": true,
+      "names": { "zh-TW": "顯示玩法資訊", "en": "Show mode info" }
+    },
+    {
+      "key": "allowHardcore",
+      "type": "boolean",
+      "default": false,
+      "names": { "zh-TW": "允許專家角色使用", "en": "Allow hardcore characters" }
+    },
+    {
+      "key": "hpQuad",
+      "type": "number",
+      "default": 0.008,
+      "min": 0,
+      "max": 0.2
+    },
+    {
+      "key": "reinforceSec",
+      "type": "number",
+      "default": 30,
+      "min": 5,
+      "max": 120
+    },
+    {
+      "key": "goldCapPerReward",
+      "type": "number",
+      "default": 50000,
+      "min": 0,
+      "max": 1000000
+    },
+    {
+      "key": "recentLimit",
+      "type": "number",
+      "default": 10,
+      "min": 1,
+      "max": 50
+    },
+    {
+      "key": "alignActStart",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "scaleSpawnedStats",
+      "type": "boolean",
+      "default": true
+    },
+    {
+      "key": "autoClearCorpses",
+      "type": "boolean",
+      "default": false
+    },
+    {
+      "key": "reportAutobotProgress",
+      "type": "boolean",
+      "default": true
+    }
   ]
 }

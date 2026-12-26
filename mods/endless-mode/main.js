@@ -7,23 +7,30 @@ const ACT_BOSSES = [
   { monster: "baalcrab", name: "Baal", actBoss: true },
 ];
 
+function uiLang(api) {
+  const raw = String(api?.lang ?? api?.ctx?.lang ?? "zh-TW");
+  return raw === "zh-TW" || raw === "zh-CN" ? raw : "en";
+}
+
+function tr(api, zhTW, zhCN, en) {
+  const lang = uiLang(api);
+  if (lang === "zh-TW") return zhTW;
+  if (lang === "zh-CN") return zhCN;
+  return en;
+}
+
 const REASON_LABELS = {
-  dead: "陣亡",
-  left: "玩家離開",
-  worldChanged: "換局",
-  cleanup: "清理停用",
-  unload: "卸載",
+  dead: { "zh-TW": "陣亡", "zh-CN": "阵亡", en: "Dead" },
+  left: { "zh-TW": "玩家離開", "zh-CN": "玩家离开", en: "Left" },
+  targetWave: { "zh-TW": "達到目標波次", "zh-CN": "达到目标波次", en: "Target Wave" },
+  noPotions: { "zh-TW": "藥水用完", "zh-CN": "药水用完", en: "No Potions" },
+  worldChanged: { "zh-TW": "換局", "zh-CN": "换局", en: "World Changed" },
+  cleanup: { "zh-TW": "清理停用", "zh-CN": "清理停用", en: "Cleanup" },
+  unload: { "zh-TW": "卸載", "zh-CN": "卸载", en: "Unloaded" },
 };
 
 const ACT_CYCLE_MIN = 30;
 const ACT_CYCLE_SPAN = 300; // 在 30～330 秒區間循環，換怪種但不觸發 360 秒幕首領
-
-const ESSENCES = [
-  "Larzuk's Essence",
-  "Burning Essence of Terror",
-  "Charged Essence of Hatred",
-  "Festering Essence of Destruction",
-];
 
 function computeHpMult(wave, hpLinear, hpQuad) {
   const n = Math.max(0, wave - 1);
@@ -65,6 +72,7 @@ function createState(api) {
     lastWaveRewarded: 0,
     bossCursor: 0,
     lastRewardNote: "",
+    pendingLeaveReason: "",
     settled: false,
   };
 }
@@ -136,8 +144,13 @@ function settleRun(ctx, api, reason) {
   state.record.recent.unshift(entry);
   if (state.record.recent.length > limit) state.record.recent.length = limit;
   saveRecord(api, state.record);
-  const label = REASON_LABELS[reason] || reason;
-  api.log.info(`結算（${label} / ${reason}）：第 ${entry.wave} 波 / ${entry.elapsedSec} 秒 / 擊殺 ${entry.kills}`);
+  const label = REASON_LABELS[reason]?.[uiLang(api)] || reason;
+  api.log.info(tr(
+    api,
+    `結算（${label} / ${reason}）：第 ${entry.wave} 波 / ${entry.elapsedSec} 秒 / 擊殺 ${entry.kills}`,
+    `结算（${label} / ${reason}）：第 ${entry.wave} 波 / ${entry.elapsedSec} 秒 / 击杀 ${entry.kills}`,
+    `Settled (${label} / ${reason}): Wave ${entry.wave} / ${entry.elapsedSec}s / ${entry.kills} kills`,
+  ));
   return true;
 }
 
@@ -153,8 +166,9 @@ function startRun(ctx, api) {
   state.lastWaveRewarded = 0;
   state.nextReinforceAt = ctx.elapsedSec + reinforceSec;
   state.lastRewardNote = "";
+  state.pendingLeaveReason = "";
   if (api.settings.get("reportAutobotProgress")) {
-    api.run.setProgress(1, "無盡模式 第 1 波", { resting: false });
+    api.run.setProgress(1, tr(api, "無盡模式 第 1 波", "无尽模式 第 1 波", "Endless Mode Wave 1"), { resting: false });
   }
 }
 
@@ -166,7 +180,7 @@ function handleWaveAdvance(newWave, ctx, api) {
   const dmgMult = api.settings.get("scaleSpawnedStats") ? computeDmgMult(newWave, dmgLinear) : 1;
 
   if (api.settings.get("reportAutobotProgress")) {
-    api.run.setProgress(newWave, `無盡模式 第 ${newWave} 波`, { resting: false });
+    api.run.setProgress(newWave, tr(api, `無盡模式 第 ${newWave} 波`, `无尽模式 第 ${newWave} 波`, `Endless Mode Wave ${newWave}`), { resting: false });
   }
 
   const bossEvery = Math.round(api.settings.get("bossEveryWaves"));
@@ -174,7 +188,12 @@ function handleWaveAdvance(newWave, ctx, api) {
     const def = ACT_BOSSES[state.bossCursor % ACT_BOSSES.length];
     state.bossCursor++;
     api.director.spawnBoss({ ...def, hpMult, dmgMult });
-    api.log.info(`第 ${newWave} 波頭目登場：${def.name}（HP ×${hpMult.toFixed(2)} / DMG ×${dmgMult.toFixed(2)}）`);
+    api.log.info(tr(
+      api,
+      `第 ${newWave} 波頭目登場：${def.name}（HP ×${hpMult.toFixed(2)} / DMG ×${dmgMult.toFixed(2)}）`,
+      `第 ${newWave} 波头目登场：${def.name}（HP ×${hpMult.toFixed(2)} / DMG ×${dmgMult.toFixed(2)}）`,
+      `Wave ${newWave} boss spawned: ${def.name} (HP x${hpMult.toFixed(2)} / DMG x${dmgMult.toFixed(2)})`,
+    ));
   }
 
   const goldEvery = Math.round(api.settings.get("goldEveryWaves"));
@@ -185,15 +204,15 @@ function handleWaveAdvance(newWave, ctx, api) {
     );
     if (goldWant > 0) {
       const r = api.reward.gold(goldWant);
-      if (r.ok) state.lastRewardNote = `金幣 +${r.added}${r.capped ? "（已達上限）" : ""}`;
+      if (r.ok) {
+        state.lastRewardNote = tr(
+          api,
+          `金幣 +${r.added}${r.capped ? "（已達上限）" : ""}`,
+          `金币 +${r.added}${r.capped ? "（已达上限）" : ""}`,
+          `Gold +${r.added}${r.capped ? " (capped)" : ""}`,
+        );
+      }
     }
-  }
-
-  const essEvery = Math.round(api.settings.get("essenceEveryWaves"));
-  if (essEvery > 0 && newWave % essEvery === 0) {
-    const base = ESSENCES[(Math.floor(newWave / essEvery) - 1) % ESSENCES.length];
-    const r = api.reward.essence(base, 1);
-    if (r.ok) state.lastRewardNote = `精華 +1：${base}`;
   }
 
   if (api.settings.get("autoClearCorpses")) {
@@ -210,18 +229,35 @@ function renderHud(ctx, api) {
   const dmgMult = computeDmgMult(state.wave, api.settings.get("dmgLinear"));
   const best = state.record.best;
   const lines = [
-    `無盡模式｜第 ${state.wave} 波（${Math.floor(state.elapsedSec)} 秒）`,
-    `血量 ×${hpMult.toFixed(2)}｜傷害 ×${dmgMult.toFixed(2)}｜擊殺 ${state.kills}`,
+    tr(
+      api,
+      `無盡模式｜第 ${state.wave} 波（${Math.floor(state.elapsedSec)} 秒）`,
+      `无尽模式｜第 ${state.wave} 波（${Math.floor(state.elapsedSec)} 秒）`,
+      `Endless Mode | Wave ${state.wave} (${Math.floor(state.elapsedSec)}s)`,
+    ),
+    tr(
+      api,
+      `血量 ×${hpMult.toFixed(2)}｜傷害 ×${dmgMult.toFixed(2)}｜擊殺 ${state.kills}`,
+      `血量 ×${hpMult.toFixed(2)}｜伤害 ×${dmgMult.toFixed(2)}｜击杀 ${state.kills}`,
+      `HP x${hpMult.toFixed(2)} | DMG x${dmgMult.toFixed(2)} | Kills ${state.kills}`,
+    ),
   ];
-  if (best) lines.push(`最佳：第 ${best.wave} 波 / ${best.elapsedSec} 秒 / ${best.kills} 殺`);
-  if (state.lastRewardNote) lines.push(`獎勵：${state.lastRewardNote}`);
+  if (best) {
+    lines.push(tr(
+      api,
+      `最佳：第 ${best.wave} 波 / ${best.elapsedSec} 秒 / ${best.kills} 殺`,
+      `最佳：第 ${best.wave} 波 / ${best.elapsedSec} 秒 / ${best.kills} 杀`,
+      `Best: Wave ${best.wave} / ${best.elapsedSec}s / ${best.kills} kills`,
+    ));
+  }
+  if (state.lastRewardNote) lines.push(tr(api, `獎勵：${state.lastRewardNote}`, `奖励：${state.lastRewardNote}`, `Reward: ${state.lastRewardNote}`));
   api.ui.setBanner(lines);
 }
 
 export default {
   onLoad(api) {
     state = createState(api);
-    api.log.info("無盡模式已載入");
+    api.log.info(tr(api, "無盡模式已載入", "无尽模式已加载", "Endless Mode loaded"));
     api.onCleanup(() => {
       releaseHoldAndScale(api);
       if (state?.active && !state.settled) {
@@ -266,7 +302,9 @@ export default {
       if (d > 0) state.kills += d;
       releaseHoldAndScale(api);
       const realDeath = (ctx.deathTime !== null && ctx.deathTime !== undefined) || ctx.playerLife <= 0;
-      settleRun(ctx, api, realDeath ? "dead" : "left");
+      const reason = realDeath ? "dead" : (state.pendingLeaveReason || "left");
+      state.pendingLeaveReason = "";
+      settleRun(ctx, api, reason);
       renderHud(ctx, api);
       return;
     }
@@ -274,7 +312,9 @@ export default {
     // 偵測離開戰局（暫停回營地／主選單）
     if (state.active && !ctx.inRun && ctx.state !== "dead") {
       releaseHoldAndScale(api);
-      settleRun(ctx, api, "left");
+      const reason = state.pendingLeaveReason || "left";
+      state.pendingLeaveReason = "";
+      settleRun(ctx, api, reason);
       renderHud(ctx, api);
       return;
     }
@@ -325,6 +365,79 @@ export default {
 
     renderHud(ctx, api);
   },
+  autoModes: {
+    survive: {
+      plan(ctx, api) {
+        const wave = Number.isFinite(state?.wave) ? state.wave : (Number.isFinite(ctx.wave) ? ctx.wave : 1);
+        const hpRatio = Number.isFinite(ctx.playerLifeRatio)
+          ? ctx.playerLifeRatio
+          : (ctx.playerMaxLife > 0 ? ctx.playerLife / ctx.playerMaxLife : 1);
+        const healingLeft = ctx.potions && typeof ctx.potions === "object"
+          ? (Number(ctx.potions.healing) || 0) + (Number(ctx.potions.rejuv) || 0)
+          : 0;
+        const enemiesNear = Number.isFinite(ctx.enemiesNear)
+          ? ctx.enemiesNear
+          : (Number.isFinite(ctx.enemiesAlive) ? ctx.enemiesAlive : 0);
+        const hasBoss = !!(ctx.boss && !ctx.boss.dead);
+
+        const leaveAtWave = Math.max(0, Math.round(Number(api.settings.get("leaveAtWave")) || 0));
+        if (leaveAtWave > 0 && wave >= leaveAtWave) {
+          if (state) state.pendingLeaveReason = "targetWave";
+          return {
+            goal: "hold",
+            keepDistance: 360,
+            leave: { reason: tr(api, `達到目標波次（第 ${wave} 波）`, `达到目标波次（第 ${wave} 波）`, `Reached target wave (${wave})`) },
+            label: tr(api, "無盡生存：達標離場", "无尽生存：达标离场", "Endless: leaving at target wave"),
+          };
+        }
+
+        const leaveWhenNoPotions = api.settings.get("leaveWhenNoPotions") !== false;
+        if (leaveWhenNoPotions && healingLeft <= 0 && hpRatio < 0.5) {
+          if (state) state.pendingLeaveReason = "noPotions";
+          return {
+            goal: "hold",
+            keepDistance: 360,
+            leave: { reason: tr(api, "治療藥水用完且血量低於 50%", "治疗药水用完且血量低于 50%", "Out of healing potions below 50% HP") },
+            label: tr(api, "無盡生存：沒藥離場", "无尽生存：没药离场", "Endless: leaving (no potions)"),
+          };
+        }
+
+        if (hpRatio < 0.5 || healingLeft <= 0) {
+          return {
+            goal: "auto",
+            keepDistance: 360,
+            leave: null,
+            label: tr(api, "無盡生存：拉開距離", "无尽生存：拉开距离", "Endless: kiting safely"),
+          };
+        }
+
+        if (hasBoss) {
+          return {
+            goal: "boss",
+            keepDistance: enemiesNear >= 12 ? 320 : 260,
+            leave: null,
+            label: tr(api, "無盡生存：優先頭目", "无尽生存：优先头目", "Endless: focus boss"),
+          };
+        }
+
+        if (enemiesNear >= 8) {
+          return {
+            goal: "auto",
+            keepDistance: 340,
+            leave: null,
+            label: tr(api, "無盡生存：繞場拉距", "无尽生存：绕场拉距", "Endless: kiting crowd"),
+          };
+        }
+
+        return {
+          goal: "auto",
+          keepDistance: 220,
+          leave: null,
+          label: tr(api, `無盡生存：第 ${wave} 波`, `无尽生存：第 ${wave} 波`, `Endless: Wave ${wave}`),
+        };
+      },
+    },
+  },
   onUnload(api) {
     releaseHoldAndScale(api);
     if (state?.active && !state.settled) {
@@ -332,6 +445,6 @@ export default {
     }
     api.ui.setBanner([]);
     state = null;
-    api.log.info("無盡模式已卸載");
+    api.log.info(tr(api, "無盡模式已卸載", "无尽模式已卸载", "Endless Mode unloaded"));
   },
 };

@@ -1,46 +1,163 @@
-# D2 Survivors 單機 Mod 合集
+# D2 倖存者 Mod
 
-這是一個 **《D2 Survivors》非官方單機 Mod 專案**，收錄三個各自獨立、可搭配「D2 倖存者工具包」最小 Mod 載入器注入遊玩的玩法模組。
+[English](#english)
 
-> **重要聲明**
-> - **需要工具包**：本專案只提供 Mod 清單（`mod.json`）與腳本（`main.js`），須由「D2 倖存者工具包」的單機 Mod 載入器（`helper/mods.js`）注入遊戲頁面。
-> - **只限單機**：偵測到線上模式（`d2s:online` 或 `__d2guard.saveMode() === "online"`）時，載入器會一律拒載並停用所有 Mod。
-> - **不含遊戲檔案**：本專案不包含任何官方程式碼、資料表、字型、圖片或音效素材。
-> - **與官方無關**：非官方社群作品，不修改官方安裝檔、不連外、不碰線上排行榜或存檔檢查。
+《D2 Survivors》單機玩法 mod。每個 mod 各自獨立，想玩哪個就開哪個。
 
-## 收錄的 Mod
+> **必須搭配「D2 倖存者工具包」v1.2.12 以上才能使用。**
+> 官網下載：<https://d2-survivors-toolkit.nojackno2.workers.dev/>
 
-| Mod | ID | 類型 | 說明 |
-|---|---|---|---|
-| 無盡模式 | `community.endless-mode` | 主玩法（`hooks: ["runMode"]`） | 停住單幕 360 秒倒數，每 60 秒推進一波並提升怪物倍率，記錄個人最佳波次、存活時間與擊殺數。 |
-| 頭目連戰 | `community.boss-rush` | 主玩法（`hooks: ["runMode"]`） | 清除小怪後依序挑戰 14 隻頭目，每隻之間休息數秒，預設 1 輪結算（可設無限輪戰）。 |
-| 每日任務 | `community.daily-quests` | 唯讀任務（`hooks: []`） | 依本機日期產生 3 個固定任務（同日重開完全相同），純唯讀觀測進度，完成後發放合法金幣／精華獎勵。 |
+## 怎麼安裝
 
-### 同時啟用規則
-- **無盡模式**與**頭目連戰**皆宣告 `hooks: ["runMode"]`，兩者互斥，同時只允許啟用其中一個。
-- **每日任務**為純唯讀觀測，可與無盡模式或頭目連戰同時啟用。
+1. 到[官網](https://d2-survivors-toolkit.nojackno2.workers.dev/)下載並安裝工具包。
+2. 開啟工具包，進入「Mod」頁。這裡的 mod 會直接列出來，不必另外下載檔案。
+3. 按「安裝」，再打開開關。
+4. 啟動遊戲，在營地的傳送點選「Mod」進入。每日任務不必另外進入，打任何關卡都會累積。
 
-## 目錄結構
+## 使用前先知道
 
-```text
-mods/
-  endless-mode/   # mod.json + main.js
-  boss-rush/      # mod.json + main.js
-  daily-quests/   # mod.json + main.js
-tests/            # 純 Node 單元測試（使用假遊戲物件，不啟動遊戲）
-```
+- 只限單機，線上模式不會載入。
+- 使用你原本的存檔，不會憑空多出裝備，也不會推進主線或恐怖層。關掉 mod 後，同一份存檔可以直接用原版遊戲接著玩。
+- 可以同時開多個 mod。無盡模式、頭目連戰和隊伍出戰各有自己的傳送點項目，選哪個就玩哪個。
+- mod 以少為原則，只開想玩的就好。
 
-## 怎麼用與跑測試
+## 玩法說明
 
-1. 透過支援 `helper/mods.js` 的工具包版本於**單機隔離環境**載入各 mod 的 `mod.json` 與 `main.js`（所有數值可在 `mod.json` 的 `settings` 調整；所有標記 `[需實測]` 的遊戲互動行為皆已包成布林開關）。
-2. 執行純 Node 測試：
+### 無盡模式
+
+同一個戰場一直打下去，一波比一波強，看你能撐到第幾波。
+
+- 從營地傳送點的「Mod」進入無盡模式，在同一個戰場一直打下去，不會換幕也不會通關。
+- 每 60 秒進入下一波，怪物的血量、傷害和數量會越來越高。
+- 每 5 波出現一隻頭目，並發一次金幣獎勵，波次越高給越多。
+- 陣亡或自己離開就結算，記錄最高波次、存活時間和擊殺數。
+- 自動戰鬥選「無盡模式（mod）」會自己拉開距離繞場、優先打頭目；可設定打到第幾波回營，或藥水用完就回營補給。
+- 中途離開和原版一樣：這一局的經驗不保留，撿到的裝備和金幣會留下。關掉 mod 後可以用同一份存檔玩原版。
+- 專家角色陣亡會真的死亡，所以專家模式預設不開放，可在設定中自行打開。
+
+### 頭目連戰
+
+沒有小怪，依序挑戰 14 隻頭目，越後面越強。
+
+- 從營地傳送點的「Mod」進入頭目連戰，場上沒有小怪，依序挑戰 14 隻頭目。
+- 順序從女伯爵、召喚師、尼拉塞克，到五大魔王，最後是超級頭目。
+- 每打倒一隻休息 5 秒再出下一隻，越後面越強。
+- 打完一輪有 8 秒撿掉落物，接著自動回營地，並發金幣獎勵。
+- 記錄最高連勝、最快通關時間和最快擊倒的頭目。
+- 可在設定調整輪數、休息時間和強度；輪數設 0 會一直打到陣亡。
+- 自動戰鬥選「頭目連戰（mod）」會鎖定目前的頭目，打完回營補給再開下一輪。
+- 不會推進主線或恐怖層，關掉 mod 後可以用同一份存檔玩原版。專家模式預設不開放。
+
+### 隊伍出戰
+
+讓存檔裡的其他職業變成隊友，一起出戰、一起升級。
+
+- 從營地傳送點的「Mod」選隊伍出戰，會先開啟選單：最多帶七名隊友，連你一場八人，可以指定或隨機。
+- 隊友是你存檔裡的其他職業，用他們自己的裝備和技能戰鬥，也會帶自己的傭兵。
+- 隊友會跟著你走，自己找目標。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。
+- 隊友不會換裝備。想調整裝備或技能，請切換到那個角色自己改。
+- 一般模式：隊友得到一半經驗。代練模式：隊友得到全部經驗，還沒練過的職業也能從 1 級加入。
+- 隊友升級會自動選技能，可選「均衡」或「專精主力技能」。經驗、等級和技能會存回該角色，關掉 mod 也保留。
+- 隊友越多，怪物血量越高，可在設定調整。
+- 在營地時，其他角色會到處走動，站在倉庫或傳送點旁，偶爾聊天。點他們一樣可以切換角色。
+- 主線與恐怖層進度不會改變，你自己這一局的經驗不保留，撿到的裝備和金幣會留下。
+
+### 每日任務
+
+每天三個小任務，打任何關卡都會累積，完成發金幣。
+
+- 每天會有 3 個任務，例如擊殺怪物、擊敗頭目、收集金幣、通關或存活一段時間。
+- 打任何關卡都會累積進度，原版關卡和其他 mod 的關卡都算。
+- 完成後自動發金幣，三個都完成再給一次額外獎勵。
+- 任務依電腦日期每天更換，同一天重開遊戲不會變，也不能重複領獎。
+- 可以和無盡模式或頭目連戰一起開。只發金幣，不會多出任何裝備。
+
+## 自己做 mod
+
+工具包也能匯入自己做的 mod。規範請看[官網的自製 mod 說明](https://d2-survivors-toolkit.nojackno2.workers.dev/mods.html#make)，完整範例在 [`examples/gold-rush`](examples/gold-rush)。
+
+## 開發
 
 ```bash
-node tests/run.cjs
+node tests/run.cjs            # 測試（不會啟動遊戲；需要工具包原始碼的 mod 載入器）
+node tools/build-release.cjs  # 產生 dist/ 的發布檔與清單
 ```
 
-## 實機要驗證的清單
+本專案是玩家自製的非官方作品，與遊戲官方無關，不包含任何遊戲檔案。
 
-- **無盡模式**：對齊 `actStart` 是否影響幕內其他計時器／特效；改寫新生成怪 `maxLife`/`life`/`damage` 是否被遊戲重算蓋回；長時間不換幕的屍體／貼圖記憶體累積；高波次與自動戰鬥 `recovery`/`watchdog` 配合。
-- **頭目連戰**：訓練場內呼叫 `director.boss()` 是否能正常預載貼圖與掉寶（不行則關閉 `preferTraining` 改用一般關卡清場）；連續召喚不同幕頭目的記憶體釋放；`uber`/`clone` 在非恐怖層的縮放；5 秒休息倒數與自動戰鬥 `watchdog`／`exits.js` 配合。
-- **每日任務**：換幕／`clearField`／續玩局時 `kills` 與 `gold` 差額歸零判斷；同時開啟頭目連戰極快秒殺兩隻頭目時的 `boss.uid` 偵測。
+---
+
+## English
+
+Single-player gameplay mods for *D2 Survivors*. Each mod stands alone, so you only turn on what you want to play.
+
+> **These mods require the D2 Survivors Toolkit v1.2.12 or later.**
+> Get it from the official site: <https://d2-survivors-toolkit.nojackno2.workers.dev/>
+
+### Install
+
+1. Download and install the toolkit from the [official site](https://d2-survivors-toolkit.nojackno2.workers.dev/).
+2. Open the toolkit and go to the "Mod" page. These mods are already listed there, so there is nothing else to download.
+3. Click Install, then switch the mod on.
+4. Start the game and choose "Mod" at the camp waypoint. Daily Quests needs no entry; it counts progress in every stage.
+
+### Good to know
+
+- Single-player only. Mods never load in online mode.
+- They use your normal save, add no items and never advance the campaign or Terror tiers. Turn a mod off and keep playing the same save in the base game.
+- Several mods can be on at once. Endless Mode, Boss Rush and Party each have their own waypoint entry, so you simply pick one.
+
+### Endless Mode
+
+One battlefield, endless waves that keep getting stronger. See how long you last.
+
+- Enter from the "Mod" entry at the camp waypoint. You fight on a single battlefield with no act change and no victory screen.
+- A new wave starts every 60 seconds. Monster life, damage and numbers keep rising.
+- A boss appears every 5 waves along with a gold reward that grows with the wave.
+- The run is scored when you die or leave: best wave, time survived and kills.
+- Auto battle has its own "Endless Mode (mod)" option that kites and focuses bosses. You can set a wave to return at, or return when potions run out.
+- Leaving works like the base game: experience from the run is not kept, but items and gold you picked up are. Turn the mod off and keep playing the same save.
+- Death is permanent for hardcore characters, so hardcore is off by default. You can allow it in the settings.
+
+### Boss Rush
+
+No regular monsters. Fight 14 bosses in order, each stronger than the last.
+
+- Enter from the "Mod" entry at the camp waypoint. No regular monsters: you face 14 bosses in order.
+- It starts with the Countess, the Summoner and Nihlathak, moves on to the five act bosses, and ends with the uber bosses.
+- You rest 5 seconds between bosses, and each one is stronger than the last.
+- After the last boss you have 8 seconds to loot, then return to camp with a gold reward.
+- Tracks best streak, fastest clear and fastest boss kill.
+- Rounds, rest time and scaling can be changed in the settings. Set rounds to 0 to fight until you die.
+- Auto battle has its own "Boss Rush (mod)" option that focuses the current boss, restocks at camp and starts again.
+- Campaign and Terror progress never change, and the same save works without the mod. Hardcore is off by default.
+
+### Party
+
+Turns the other classes in your save into teammates who fight and level up with you.
+
+- Choose Party from the "Mod" entry at the camp waypoint. A menu opens where you bring up to seven teammates, picked or random, for a party of eight.
+- Teammates are the other classes in your save. They fight with their own gear and skills and bring their own mercenaries.
+- They follow you and pick their own targets. Portraits at the top left show each teammate's life and level. A fallen teammate returns beside you after 30 seconds with no penalty.
+- Teammates never change gear. To adjust gear or skills, switch to that character yourself.
+- Normal mode gives teammates half the experience. Training mode gives them all of it and lets new classes join from level 1.
+- Teammates choose skills automatically when they level up. Experience, levels and skills are saved to that character and stay when the mod is off.
+- More teammates means tougher monsters. You can change this in the settings.
+- In camp your other characters wander around, stop by the stash or waypoint and sometimes chat. Click one to switch to it as usual.
+- Campaign and Terror progress never change. Your own experience from the run is not kept, but items and gold are.
+
+### Daily Quests
+
+Three small quests a day. Progress counts in every stage and pays gold.
+
+- You get 3 quests a day, such as killing monsters, defeating bosses, collecting gold, clearing a stage or surviving for a while.
+- Progress counts in every stage, both the base game's and those of other mods.
+- Gold is paid automatically when a quest is done, with a bonus for finishing all three.
+- Quests change with your computer's date. Restarting on the same day keeps them, and rewards can only be claimed once.
+- Works together with Endless Mode or Boss Rush. It only pays gold and never adds items.
+
+### Make your own
+
+The toolkit can import your own mods. See [Make a mod](https://d2-survivors-toolkit.nojackno2.workers.dev/mods.html#make) on the official site for the rules, and [`examples/gold-rush`](examples/gold-rush) for a complete example.
+
+This is an unofficial fan project. It is not affiliated with the game's developer and contains no game files.
