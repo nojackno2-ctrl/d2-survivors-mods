@@ -282,8 +282,8 @@ export default {
   onTick(_dt, ctx, api) {
     if (!state) state = createState(api);
 
-    // 換局優先判定（避免先誤記為 left / dead）
-    if (state.active && !state.settled && state.worldId && ctx.worldId && ctx.worldId !== state.worldId) {
+    // 換局優先判定（避免先誤記為 left / dead）；回到營地也是新場景，那是離場，不算換局
+    if (ctx.inRun && state.active && !state.settled && state.worldId && ctx.worldId && ctx.worldId !== state.worldId) {
       settleRun(ctx, api, "worldChanged");
       if (ctx.inRun) {
         startRun(ctx, api);

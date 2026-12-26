@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const MODS_ROOT = path.resolve(__dirname, "..");
 // 測試需要工具包的 mod 載入器：預設找旁邊的工具包資料夾，也可以用 D2_TOOLKIT 指定
-const LOADER_PATH = [process.env.D2_TOOLKIT, "../d2-int", "../D2倖存者"].filter(Boolean)
+const LOADER_PATH = [process.env.D2_TOOLKIT, "../D2倖存者", "../d2-int"].filter(Boolean)
   .map((dir) => path.resolve(MODS_ROOT, dir, "helper/mods.js")).find((file) => fs.existsSync(file));
 if (!LOADER_PATH) { console.log("找不到工具包的 mod 載入器，略過測試（用 D2_TOOLKIT 指定工具包資料夾）"); process.exit(0); }
 const modsLib = require(LOADER_PATH);
@@ -671,6 +671,21 @@ function makeRealisticGame({ speed = 10, terrorTier = 100 } = {}) {
   env.loader.destroy();
   console.log("✔ 結算理由區分（clear/dead/left/worldChanged）通過");
 }
+
+// 6d. 暫停離開回營地：遊戲會換成營地的場景，要記成「玩家離開」，不是「換局」；兩個玩法都一樣
+for (const [mod, key] of [[endless, "endless-mode"], [bossRush, "boss-rush"]]) {
+  const g = makeRealisticGame({ speed: 10, terrorTier: 100 }), env = makeEnv(g);
+  env.root._logs = []; env.root.__d2emitLog = (...x) => env.root._logs.push(JSON.stringify(x));
+  env.loader.load([mod]); env.loader.pump(0); g.tick(10); env.loader.pump(200);
+  const played = g.world;
+  env.root.__d2waypoint = { isModWorld: (world) => world === played };
+  g.state = "camp"; g.camp = {}; g.world = { ...played, time: 0, enemies: [], player: { ...played.player } };
+  env.loader.pump(400);
+  const lines = (env.root._logs || []).join("\n");
+  assert.match(lines, /\/ left[）)]/, key + " 要記成玩家離開：" + lines.slice(-300)); assert.doesNotMatch(lines, /worldChanged/);
+  env.loader.destroy();
+}
+console.log("✔ 回營地結算原因正確");
 
 // 7. 雙語提示（zh-TW / zh-CN 中文、en/ja 英文）與頭目譯名、頭目連戰通關後重開下一輪
 {

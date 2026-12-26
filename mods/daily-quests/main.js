@@ -157,8 +157,15 @@ function ensureDateState(ctx, api) {
 
 function grantReward(reward, api) {
   if (!reward || typeof reward !== "object") return false;
-  if (reward.gold > 0) return api.reward.gold(reward.gold).ok;
+  if (reward.gold > 0) return giveGold(reward.gold, api).ok;
   return false;
+}
+
+// 自己發的獎勵不算「收集金幣」的進度
+function giveGold(amount, api) {
+  const result = api.reward.gold(amount);
+  if (result.ok && Number.isFinite(tracker.lastGoldTotal)) tracker.lastGoldTotal += result.added || 0;
+  return result;
 }
 
 function checkAndClaim(api) {
@@ -187,7 +194,7 @@ function checkAndClaim(api) {
       if (!state.claimedDates.includes(state.date)) state.claimedDates.push(state.date);
       state.totalDone++;
       const bonusGold = Math.round(api.settings.get("bonusGold"));
-      if (bonusGold > 0) api.reward.gold(bonusGold);
+      if (bonusGold > 0) giveGold(bonusGold, api);
       api.log.info(tr(
         api,
         `今日 ${state.quests.length} 項任務全完成！額外獎勵 金幣 +${bonusGold}`,
@@ -284,10 +291,11 @@ export default {
     tracker.lastKills = useClamp ? Math.max(0, ctx.kills) : ctx.kills;
 
     // 金幣差額（只計正增量）
-    const worldGoldDelta = ctx.inRun ? ctx.worldGold - tracker.lastWorldGold : 0;
-    const saveGoldDelta = ctx.saveGold - tracker.lastSaveGold;
-    const goldDelta = Math.max(0, worldGoldDelta) + Math.max(0, saveGoldDelta);
+    // 用總金幣（存檔＋場上還沒入帳的）：陣亡、開商店或切到背景時的入帳不會重複算
+    const total = Number.isFinite(ctx.goldTotal) ? ctx.goldTotal : ctx.saveGold + (ctx.inRun ? ctx.worldGold : 0);
+    const goldDelta = Number.isFinite(tracker.lastGoldTotal) ? total - tracker.lastGoldTotal : 0;
     if (goldDelta > 0) changed = addProgress("gold", goldDelta) || changed;
+    tracker.lastGoldTotal = total;
     tracker.lastWorldGold = ctx.worldGold;
     tracker.lastSaveGold = ctx.saveGold;
 
