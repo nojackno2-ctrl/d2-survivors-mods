@@ -27,6 +27,7 @@ const read = (file) => Buffer.from(fs.readFileSync(file, "utf8").replace(/\r\n/g
 const mods = fs.readdirSync(MODS).filter((d) => fs.existsSync(path.join(MODS, d, "mod.json"))).sort().map((dir) => {
   const manifest = JSON.parse(fs.readFileSync(path.join(MODS, dir, "mod.json"), "utf8"));
   if (!manifest.guide?.["zh-TW"]?.length || !manifest.guide?.en?.length) throw new Error(dir + "：缺玩法說明（guide）");
+  for (const lines of Object.values(manifest.guide)) if (lines.length > 12 || lines.some((x) => [...x].length > 200)) throw new Error(dir + "：玩法說明最多 12 行、每行 200 字");
   const data = zip([["mod.json", read(path.join(MODS, dir, "mod.json"))], [manifest.entry, read(path.join(MODS, dir, manifest.entry))]]);
   const file = `${manifest.id}-${manifest.version}.zip`;
   fs.writeFileSync(path.join(OUT, file), data);

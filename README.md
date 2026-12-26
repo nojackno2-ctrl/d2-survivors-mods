@@ -139,7 +139,7 @@ Turns the other classes in your save into teammates who fight and level up with 
 
 - Choose Party from the "Mod" entry at the camp waypoint. A menu opens where you bring up to seven teammates, picked or random, for a party of eight.
 - Teammates are the other classes in your save. They fight with their own gear and skills and bring their own mercenaries.
-- They move, pick targets and dodge on their own without straying far from you. Portraits at the top left show each teammate's life and level. A fallen teammate returns beside you after 30 seconds with no penalty.
+- They move, aim and dodge on their own but stay near you. Portraits at the top left show life and level. A fallen teammate returns after 30 seconds with no penalty.
 - Teammates never change gear. To adjust gear or skills, switch to that character yourself.
 - Normal mode gives teammates half the experience. Training mode gives them all of it and lets new classes join from level 1.
 - Teammates choose skills automatically when they level up. Experience, levels and skills are saved to that character and stay when the mod is off.
