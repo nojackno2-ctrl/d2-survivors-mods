@@ -1,0 +1,465 @@
+// 隊友引擎（mods/party/actors.js）回歸測試：node tests/actors.cjs（需要旁邊有工具包專案；沒有就略過）
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const MODS_ROOT = path.resolve(__dirname, "..");
+const ROOT = [process.env.D2_TOOLKIT, "../D2倖存者"].filter(Boolean).map((d) => path.resolve(MODS_ROOT, d)).find((d) => fs.existsSync(path.join(d, "helper/hooks.js")));
+if (!ROOT || !fs.existsSync(path.join(ROOT, "game-bundles"))) { console.log("找不到工具包專案，略過隊友引擎測試"); process.exit(0); }
+const hooks = require(path.join(ROOT, "helper/hooks.js"));
+const lib = new Function(fs.readFileSync(path.join(MODS_ROOT, "mods/party/actors.js"), "utf8") + "\nreturn actorsLib;")();
+// 用工具包 api.game 的同樣介面包住假遊戲
+const actorsLib = { ...lib, createActors: ({ root, getGame, gameUrl, readSource, importModule }) => {
+  const online = () => ["softcore", "hardcore"].includes(root.sessionStorage?.getItem?.("d2s:online")) || root.__d2guard?.saveMode?.() === "online";
+  return lib.createActors({ raw: () => online() ? null : getGame(), wrap: hooks.wrapMethod, inChain: hooks.inChain, source: async () => ({ url: gameUrl, text: await readSource(gameUrl) }), importModule, document: root.document || null, now: () => root.performance?.now?.() ?? Date.now() });
+} };
+
+function findLatestGameJs() {
+  const dir24 = path.join(ROOT, "game-bundles", "20261224.1", "assets");
+  const assetsDir = fs.existsSync(dir24)
+    ? dir24
+    : (() => {
+        const bundles = path.join(ROOT, "game-bundles");
+        const list = fs.readdirSync(bundles).filter((n) => fs.statSync(path.join(bundles, n)).isDirectory()).sort();
+        return path.join(bundles, list[list.length - 1], "assets");
+      })();
+  const file = fs.readdirSync(assetsDir).find((f) => /^Game-.*\.js$/.test(f));
+  assert.ok(file, "找不到遊戲主程式 Game-*.js");
+  return { file, source: fs.readFileSync(path.join(assetsDir, file), "utf8") };
+}
+
+function makeSprite() {
+  const sprite = {
+    destroyed: false,
+    zIndex: 0,
+    tint: 0,
+    alpha: 1,
+    visible: true,
+    position: { x: 0, y: 0, set(x, y) { this.x = x; this.y = y; } },
+    destroy() { this.destroyed = true; },
+  };
+  sprite.constructor = function FakeSprite() { return makeSprite(); };
+  return sprite;
+}
+
+function makeValidHero(cls, level = 10, xp = 5000, skillId = "fireball", skillLv = 5) {
+  return {
+    version: 1,
+    cls,
+    act: 5,
+    time: 123,
+    world: { kills: 0 },
+    hero: { revives: 0 },
+    run: { level, xp, pendingLevelUps: 0, pendingChests: [], buildFullAt: null },
+    build: {
+      level,
+      skills: [{ id: skillId, level: skillLv }],
+      history: Array(level - 1).fill("level"),
+      attributes: { str: 50, dex: 25, vit: 80, eng: 35 },
+    },
+    difficulty: "hell",
+  };
+}
+
+function makeGame({ mode = "sc", online = false } = {}) {
+  const addedChildren = [];
+  const addedLabels = [];
+  const makeWorld = () => ({
+    time: 10,
+    player: { x: 100, y: 100, speed: 150, life: 500, maxLife: 500, sprite: makeSprite() },
+    enemies: [],
+    hostiles: [],
+    walls: { nearestOpen: (x, y) => ({ x, y }), slide: (x, y, dx, dy) => ({ x: x + dx, y: y + dy }) },
+    layer: { addChild(c) { addedChildren.push(c); } },
+  });
+  const save = {
+    mode,
+    gold: 1000,
+    stash: { pages: [{ items: [{ id: "stash-1" }] }] },
+    heroes: {
+      amazon: { kept: makeValidHero("amazon", 20, 20000, "multishot", 6) },
+      sorceress: { kept: makeValidHero("sorceress", 12, 10000, "fireball", 4), run: makeValidHero("sorceress", 12, 10000, "fireball", 4) },
+      paladin: { kept: makeValidHero("paladin", 15, 15000, "zeal", 5) },
+    },
+    equippedByClass: {
+      sorceress: { weapon: { id: "sorc-wand", name: "法杖" } },
+      paladin: { weapon: { id: "pala-sword", name: "長劍" } },
+    },
+    mercs: {},
+  };
+  const proto = {
+    get build() { return this.hero?.build; },
+    get xp() { return this.hero?.xp || 0; },
+    set xp(v) { if (this.hero) this.hero.xp = v; },
+    get level() { return this.hero?.level || 1; },
+    set level(v) { if (this.hero) this.hero.level = v; },
+    get pendingLevelUps() { return this.hero?.pendingLevelUps || 0; },
+    set pendingLevelUps(v) { if (this.hero) this.hero.pendingLevelUps = v; },
+    equippedOf(cls) { return this.save.equippedByClass[cls] || {}; },
+    charmsFor() { return []; },
+    makePlayer(sprite) {
+      return { x: 0, y: 0, level: 1, life: 100, maxLife: 100, speed: 160, radius: 12, sprite, resist: {}, facingX: 0, facingY: 1 };
+    },
+    keepClassArt() {},
+    bringMerc() { if (this.world) this.world.merc = { standing: true }; },
+    animateHero() {},
+    runHost() { return this; },
+    stepWorld() { this._stepped = (this._stepped || 0) + 1; },
+    draw() {},
+    gainXp(amount) {
+      this.xp = (this.xp || 0) + amount;
+      if (this.hero) this.hero.xp = this.xp;
+      const newLevel = Math.min(99, this.level + Math.floor(amount / 1000));
+      if (newLevel > this.level) {
+        const gained = newLevel - this.level;
+        this.pendingLevelUps = (this.pendingLevelUps || 0) + gained;
+        this.level = newLevel;
+        if (this.hero) { this.hero.level = newLevel; this.hero.pendingLevelUps = this.pendingLevelUps; }
+      }
+    },
+    leaveRun() {},
+    updateCamp() {},
+  };
+  const g = Object.create(proto);
+  Object.assign(g, {
+    state: "playing",
+    camp: null,
+    kit: { id: "amazon", name: "Amazon" },
+    save,
+    world: makeWorld(),
+    labels: { addChild(l) { addedLabels.push(l); } },
+    classArt: { constructor: function FakeArt() { this.start = async () => {}; } },
+    art: {},
+    bank: {},
+    deathTime: null,
+    moving: false,
+    castRest: 0,
+    drawnLook: null,
+    _addedChildren: addedChildren,
+    _addedLabels: addedLabels,
+    _makeWorld: makeWorld,
+  });
+  const root = {
+    __d2hooksKit: hooks,
+    __d2autobotGame: g,
+    performance: { now: () => 0 },
+    sessionStorage: { getItem: (k) => (online && k === "d2s:online" ? "softcore" : null) },
+  };
+  return { g, proto, root };
+}
+
+function makeStubLoad({ onSnapshot } = {}) {
+  const seenSaves = [];
+  const fnCache = new Map();
+  const makeStub = (file, name) => {
+    const key = `${file}:${name}`;
+    if (!fnCache.has(key)) fnCache.set(key, () => ({}));
+    return fnCache.get(key);
+  };
+  return {
+    seenSaves,
+    async load(url) {
+      if (url.includes("native-test")) {
+        return {
+          kitOf: (cls) => ({ id: cls, name: cls, setUp() {}, modes: { run: "RN" } }),
+          newBuild: () => ({ level: 1, skills: [], passives: {}, history: [], attributes: {} }),
+          heroOf: (save, cls) => { seenSaves.push(save); return save.heroes?.[cls]?.kept || save.heroes?.[cls]?.run || null; },
+          loadBuild: (dst, src) => Object.assign(dst, JSON.parse(JSON.stringify(src))),
+          replayHistory: () => {},
+          gearTotals: () => ({}),
+          activeGear: (gear) => gear,
+          classSheets: async () => ({ anims: { idle: {} } }),
+          wornLook: async () => ({ stride: 12, anims: {} }),
+          plainLook: () => ({ stride: 12, anims: {} }),
+          levelCards: () => [{ type: "skill", id: "fireball" }],
+          weaponOf: () => null,
+          onlyPoints: () => false,
+          bankPoints: () => {},
+          placePoints: () => {},
+          takeCard: (b, _w, card) => {
+            b.history.push("level");
+            b.level = b.history.length + 1;
+            const hit = b.skills.find((s) => s.id === card.id);
+            if (hit) hit.level++;
+            else b.skills.push({ id: card.id, level: 1 });
+          },
+          snapshot: (host) => onSnapshot ? onSnapshot(host) : makeValidHero(host.hero.kit.id, host.level, host.xp, host.build.skills[0]?.id || "fireball", host.build.skills[0]?.level || 1),
+          label: (text) => ({ text, zIndex: 0, alpha: 1, visible: true, destroyed: false, position: { set() {} }, destroy() { this.destroyed = true; } }),
+        };
+      }
+      return new Proxy({}, { get: (_, prop) => (prop === "then" || typeof prop !== "string" ? undefined : makeStub(url, prop)) });
+    },
+  };
+}
+
+const FAKE_NATIVE_SRC = `
+import{kitOf,newBuild,heroOf,loadBuild,replayHistory,gearTotals,activeGear,classSheets,wornLook,plainLook,levelCards,weaponOf,onlyPoints,bankPoints,placePoints,takeCard,snapshot,label}from"./native-test.js";
+class Dummy{
+async swapHero(e){let t=this.camp,n=kitOf(e)}
+a(){this.build=newBuild(this.kit,\`normal\`)}
+b(){let o=heroOf(this.save,this.kit.id);if(o)try{x(this.save,this.build),loadBuild(this.build,o.build),replayHistory(a,o.build.history,gearTotals(this.gearOn,this.charmsOn))}}
+c(){this.gearOn=activeGear(this.equippedOf(this.kit.id))}
+d(){Promise.all([classSheets(e),wornLook(e,this.equippedOf(e.id)),this.classArt.start(e)])}
+e(){this.heroLook=c??plainLook(Object.keys(x))}
+f(){let n=()=>levelCards(t,this.world,e,weaponOf(this.world.player)),r=n();if(onlyPoints(r)){bankPoints(t),ok()&&this.autoPlace(()=>placePoints(t,this.world.player))}}
+g(){let x={pick:n=>{takeCard(t,this.world,r[n])},snapshot:()=>snapshot(this.runHost())}}
+h(){this.labels=n.map((e,t)=>{let i=label(e,t===0)})}
+}
+`;
+
+let finished = false;
+process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod-actors 測試未完成"); process.exitCode = 1; } });
+(async () => {
+  // 引擎直接呼叫的遊戲方法：改版後不見要先知道
+  { const text = findLatestGameJs().source, gone = ["equippedOf", "charmsFor", "makePlayer", "keepClassArt", "bringMerc", "animateHero", "runHost", "stepWorld", "draw", "gainXp", "updateCamp", "bankGold", "leaveRun", "noteRaven"].filter((n) => !new RegExp("[};]" + n + "\\(").test(text)); assert.deepEqual(gone, [], "遊戲已沒有這些方法"); }
+  // 1. resolveNative 對真實遊戲檔（game-bundles/20261224.1）找齊所有必要與選填函式（import 用替身，不執行遊戲）
+  {
+    const { file, source } = findLatestGameJs();
+    const stub = makeStubLoad();
+    const res = await actorsLib.resolveNative(source, `https://example.test/assets/${file}`, stub.load);
+    assert.deepEqual(res.missing, [], `真實遊戲檔缺少函式：${res.missing.join(", ")}`);
+    for (const k of ["kitOf", "newBuild", "heroOf", "loadBuild", "replayHistory", "gearTotals", "activeGear", "classSheets", "wornLook", "plainLook", "levelCards", "weaponOf", "onlyPoints", "bankPoints", "placePoints", "takeCard", "snapshot", "label", "idleLook", "campStep"]) {
+      assert.equal(typeof res.native[k], "function", `應解析出函式 ${k}`);
+    }
+    console.log("✔ resolveNative 對真實遊戲檔找齊全部 20 個函式");
+  }
+
+  // 2. chooseCard 規則
+  {
+    const build = { skills: [{ id: "main", level: 10 }, { id: "side", level: 2 }], passives: { p1: 1 } };
+    assert.equal(actorsLib.chooseCard([{ type: "attribute" }, { type: "evolve" }, { type: "mastery" }], build), 1, "evolve 最優先");
+    assert.equal(actorsLib.chooseCard([{ type: "respec" }, { type: "attribute" }], build), 1, "attribute 高於 respec");
+    assert.equal(actorsLib.chooseCard([{ type: "tree" }, { type: "passive", id: "p1" }, { type: "passive", id: "p2" }], build), 1, "已學被動高於未學與 tree");
+    assert.equal(actorsLib.chooseCard([{ type: "skill", id: "main" }, { type: "skill", id: "side" }], build, "balanced"), 1, "balanced 優先補較低等級技能");
+    assert.equal(actorsLib.chooseCard([{ type: "skill", id: "main" }, { type: "skill", id: "side" }], build, "focused"), 0, "focused 優先升級主力技能");
+    assert.equal(actorsLib.chooseCard([{ type: "skill", id: "new1" }, { type: "mastery" }], build), 1, "mastery 高於新技能");
+    console.log("✔ chooseCard 規則通過");
+  }
+
+  // 3. heroFault 規則
+  {
+    const ok = makeValidHero("sorceress", 12, 10000);
+    assert.equal(actorsLib.heroFault(ok, "sorceress"), "");
+    assert.notEqual(actorsLib.heroFault(null, "sorceress"), "");
+    assert.notEqual(actorsLib.heroFault({ ...ok, version: 2 }, "sorceress"), "");
+    assert.notEqual(actorsLib.heroFault(ok, "paladin"), "", "職業不符");
+    assert.notEqual(actorsLib.heroFault({ ...ok, act: 4 }, "sorceress"), "", "act 不是 5");
+    assert.notEqual(actorsLib.heroFault({ ...ok, time: -1 }, "sorceress"), "", "time 負數");
+    assert.notEqual(actorsLib.heroFault({ ...ok, world: { kills: 1 } }, "sorceress"), "", "kills 非 0");
+    assert.notEqual(actorsLib.heroFault({ ...ok, hero: { revives: 1 } }, "sorceress"), "", "revives 非 0");
+    assert.notEqual(actorsLib.heroFault({ ...ok, run: { ...ok.run, level: 100 } }, "sorceress"), "", "等級超限");
+    assert.notEqual(actorsLib.heroFault({ ...ok, run: { ...ok.run, pendingChests: [1] } }, "sorceress"), "", "有未開寶箱");
+    assert.notEqual(actorsLib.heroFault({ ...ok, build: { ...ok.build, level: 11 } }, "sorceress"), "", "build.level 不符");
+    assert.notEqual(actorsLib.heroFault({ ...ok, build: { ...ok.build, history: [] } }, "sorceress"), "", "history 次數不符");
+    assert.notEqual(actorsLib.heroFault({ ...ok, build: { ...ok.build, skills: [{ id: "a", level: 1 }, { id: "a", level: 2 }] } }, "sorceress"), "", "重複技能");
+    assert.notEqual(actorsLib.heroFault({ ...ok, build: { ...ok.build, skills: [{ id: "a", level: 0 }] } }, "sorceress"), "", "技能等級 0");
+    assert.notEqual(actorsLib.heroFault({ ...ok, build: { ...ok.build, attributes: { str: -1 } } }, "sorceress"), "", "屬性點負數");
+    console.log("✔ heroFault 規則通過");
+  }
+
+  // 4. 假遊戲物件驗證：複本 save.mode 相反、代理不污染正式 g/world、離開自動收隊、掛接完全還原
+  {
+    const { g, root } = makeGame({ mode: "sc" });
+    const origStep = g.stepWorld, origDraw = g.draw, origGainXp = g.gainXp, origLeave = g.leaveRun;
+    const origCamp = g.updateCamp;
+    const origWorldTime = g.world.time, origPlayerX = g.world.player.x, origSaveMode = g.save.mode;
+    const stub = makeStubLoad();
+    const actors = actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: stub.load });
+
+    assert.deepEqual(actors.roster().map((r) => r.cls), ["paladin", "sorceress"], "roster 應排除主角並依等級排序");
+
+    const res = await actors.assemble([{ cls: "sorceress" }, { cls: "amazon" }], { xpShare: 1 });
+    assert.equal(res.ok, true, JSON.stringify(res));
+    assert.deepEqual(res.members, ["sorceress"], "不可把主角職業加進隊伍");
+    assert.equal(stub.seenSaves.length >= 1, true);
+    assert.equal(stub.seenSaves[0].mode, "hc", "複本 save.mode 必須與正式相反（sc -> hc）");
+    assert.equal(g.save.mode, origSaveMode, "正式 save.mode 不可被修改");
+    assert.notEqual(g.stepWorld, origStep, "應已掛接 stepWorld");
+    assert.notEqual(g.draw, origDraw, "應已掛接 draw");
+    assert.notEqual(g.gainXp, origGainXp, "應已掛接 gainXp");
+    assert.notEqual(g.leaveRun, origLeave, "應已掛接 leaveRun");
+
+    // 執行 stepWorld 與 gainXp，代理不可污染正式 g/world
+    g.stepWorld(0.05, { x: 0, y: 0 });
+    g.gainXp(2500);
+    assert.equal(g.world.time, origWorldTime);
+    assert.equal(g.world.player.x, origPlayerX);
+    assert.equal(g.deathTime, null);
+    assert.equal(g.moving, false);
+    assert.equal(g.world.merc, undefined, "隊友傭兵不可寫到正式 world.merc");
+    const st = actors.status();
+    assert.equal(st.members[0].level, 14);
+    assert.equal(st.members[0].xp, 12500);
+
+    // commit 只寫 heroes[cls] 的 kept/run（等級、經驗、build），不動裝備與倉庫，不動主角
+    const stashBefore = JSON.stringify(g.save.stash);
+    const equipBefore = JSON.stringify(g.save.equippedByClass);
+    const amazonBefore = JSON.stringify(g.save.heroes.amazon);
+    const saved = actors.commit();
+    assert.deepEqual(saved, [{ cls: "sorceress", level: 14, xp: 12500 }]);
+    assert.equal(g.save.heroes.sorceress.kept.run.level, 14);
+    assert.equal(g.save.heroes.sorceress.kept.run.xp, 12500);
+    assert.equal(g.save.heroes.sorceress.run.run.level, 14);
+    assert.equal(g.save.heroes.sorceress.run.build.level, 14);
+    assert.equal(JSON.stringify(g.save.stash), stashBefore, "不可動倉庫");
+    assert.equal(JSON.stringify(g.save.equippedByClass), equipBefore, "不可動裝備");
+    assert.equal(JSON.stringify(g.save.heroes.amazon), amazonBefore, "不可動主角存檔");
+
+    // 離開該局（world 換成新物件）呼叫 draw 會自動收隊並完全還原掛接
+    g.world = g._makeWorld();
+    g.draw();
+    assert.equal(actors.status(), null, "離開該局應自動收隊");
+    assert.equal(g.stepWorld, origStep, "stepWorld 應完全還原");
+    assert.equal(g.draw, origDraw, "draw 應完全還原");
+    assert.equal(g.gainXp, origGainXp, "gainXp 應完全還原");
+    assert.equal(g.leaveRun, origLeave, "leaveRun 應完全還原");
+    assert.equal(g.updateCamp, origCamp, "updateCamp 應完全還原");
+
+    actors.destroy();
+    console.log("✔ 代理隔離、複本 mode 反轉、commit 限制、自動收隊與掛接還原通過");
+  }
+
+  // 5b. 通關事件、擊殺數、滿級代練、待選升級卡、存檔時機、經驗加成不重複
+  {
+    const { g, proto, root } = makeGame({ mode: "sc" });
+    g.save.heroes.barbarian = { kept: { ...makeValidHero("barbarian", 40, 9000) } }; g.save.heroes.barbarian.kept.run.pendingLevelUps = 2;
+    g.hero = { level: 99, xp: 0, kit: g.kit };
+    for (const key of ["level", "xp"]) { delete g[key]; Object.defineProperty(proto, key, { get() { return this.hero[key]; }, set(v) { this.hero[key] = v; }, configurable: true }); }
+    Object.defineProperty(proto, "pendingLevelUps", { get() { return this.hero.pendingLevelUps || 0; }, set(v) { this.hero.pendingLevelUps = v; }, configurable: true }); delete g.pendingLevelUps;
+    let given = 0; proto.gainXp = function (amount) { if (this !== g) given += amount; this.hero.xp += amount; };
+    g.world.events = []; g.world.kills = 7; g.world.enemies = [{ x: 0, y: 0, life: 10, xp: 50, rank: "normal" }, { x: 0, y: 0, life: 10, xp: 70, rank: "normal", summoned: true }];
+    // 隊友的那一步打死頭目：事件與擊殺數要回到正式的場景
+    proto.stepWorld = function () { if (this !== g) { this.world.events.push({ type: "actCleared" }, { type: "banner", text: "x" }); this.world.kills++; } };
+    const load = makeStubLoad().load, mk = () => actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: load });
+    const actors = mk(); let disk = null; proto.bankGold = function () { disk = JSON.stringify(this.save); };
+    delete g.stepWorld; delete g.gainXp;
+    assert.equal((await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 })).ok, true);
+    g.stepWorld(0.016);
+    assert.deepEqual(g.world.events, [{ type: "actCleared" }], "只有場景事件送回正式場景"); assert.equal(g.world.kills, 8);
+    // 工欲善其事原版不給經驗；血鴉獎勵由正式的遊戲判定
+    {
+      const xp = g.hero.xp, dead = () => g.world.enemies.forEach((e) => { e.dead = true; e.life = 0; }), alive = () => g.world.enemies.forEach((e) => { e.dead = false; e.life = 10; });
+      let ravens = 0; g.noteRaven = () => { ravens++; }; const was = proto.stepWorld; proto.stepWorld = function () { if (this !== g) this.frameGuard.run("blood raven", () => { throw new Error("不可用隊友的複本判定"); }); }; delete g.stepWorld;
+      actors.dismiss(); assert.equal((await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 })).ok, true);
+      g.world.craft = { won: false }; g.stepWorld(0.016); dead(); g.stepWorld(0.016); assert.equal(given, 0, "工欲善其事不可給隊友經驗"); assert.equal(g.hero.xp, xp); assert.equal(ravens, 2);
+      delete g.world.craft; alive(); delete g.noteRaven; actors.dismiss(); proto.stepWorld = was; delete g.stepWorld; assert.equal((await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 })).ok, true);
+      g.world.kills = 7; g.world.events.length = 0; g.stepWorld(0.016);
+    }
+    // 原版關卡：任務擊殺照算、頭目技能占比只看主角、掉落物照撿拾篩選、換幕全員跟上
+    {
+      const seen = [], from = []; class Quests { slainMonster() { seen.push("slain"); } bossDealt() { seen.push("dealt"); } bossHit() { seen.push("hit"); } }
+      g.world.quests = new Quests(); g.world.loot = (x) => { from.push(x); return "hide"; }; g.world.remains = [1, 2]; g.world.act = 0;
+      const was = proto.stepWorld; proto.stepWorld = function () { if (this === g) return; const w = this.world; w.quests.slainMonster(); w.quests.bossDealt("x", 5); w.quests.bossHit(); assert.equal(w.loot("item"), "hide"); assert.equal(w.carry("item"), false); w.remains = w.remains.slice(1); from.push([w.player.x, w.player.y]); };
+      delete g.stepWorld; actors.dismiss(); assert.equal((await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 })).ok, true);
+      g.stepWorld(0.016); assert.deepEqual(seen, ["slain"]); assert.equal(from[0], "item"); assert.deepEqual(g.world.remains, [2]);
+      g.world.player.x += 500; g.world.act = 1; from.length = 0; g.stepWorld(0.016);
+      assert.ok(Math.hypot(from[1][0] - g.world.player.x, from[1][1] - g.world.player.y) < 200, "換幕後隊友要在主角身邊");
+      proto.stepWorld = was; delete g.stepWorld; actors.dismiss(); given = 0; delete g.world.quests; assert.equal((await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 })).ok, true); g.stepWorld(0.016);
+    }
+    g.world.terror = { tier: 0 }; g.world.enemies.forEach((e) => { e.dead = true; e.life = 0; }); g.stepWorld(0.016);
+    assert.equal(given, 50, "主角滿級時，怪物死亡的經驗分給隊友（召喚出來的不算）");
+    g.gainXp(500); assert.equal(given, 50, "滿級時不可再由經驗球重複計算");
+    g.bankGold(); const kept = JSON.parse(disk).heroes.barbarian.kept;
+    assert.equal(kept.run.xp, 9050, "遊戲存檔當下就要含隊友經驗"); assert.equal(kept.run.pendingLevelUps, 0, "待選的升級卡由隊友選完，不是直接歸零");
+    assert.equal(kept.build.history.length, g.save.heroes.barbarian.kept.build.history.length);
+    actors.dismiss(); assert.equal(Object.hasOwn(g, "bankGold"), false);
+    // 局中收隊：隊友的傭兵圖不再有人更新，要藏起來；正式場景還在用的投射物不可動
+    {
+      const mercArt = { visible: true, destroyed: false }, shot = { visible: true, destroyed: false }, own = { visible: true, destroyed: false }, before = proto.stepWorld;
+      g.hero.level = 50; await actors.assemble([{ cls: "barbarian" }], { xpShare: 0 });
+      proto.stepWorld = function () { if (this !== g) { this.world.layer.addChild(mercArt); this.world.layer.addChild(shot); } };
+      g.world.projectiles = [{ sprite: shot }]; g.stepWorld(0.016); g.world.layer.addChild(own); proto.stepWorld = before; actors.dismiss();
+      assert.deepEqual([mercArt.visible, shot.visible, own.visible], [false, true, true]); g.world.projectiles = []; g.hero.level = 99;
+    }
+    // 恐怖層倍率；滿級隊友直接打死的怪要補給還沒滿級的主角
+    g.world.terror = { tier: 100 }; g.world.enemies = [{ x: 0, y: 0, life: 10, xp: 50, rank: "normal" }]; given = 0;
+    await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 }); given = 0; g.stepWorld(0.016); g.world.enemies[0].dead = true; g.world.enemies[0].life = 0; g.stepWorld(0.016); assert.equal(given, 100, "第 100 層經驗是 2 倍"); actors.dismiss();
+    g.save.heroes.barbarian.kept = makeValidHero("barbarian", 99, 0); g.hero.level = 40; g.hero.xp = 0; g.world.enemies = [{ x: 0, y: 0, life: 10, xp: 50, rank: "normal" }];
+    await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 }); g.stepWorld(0.016); assert.equal(g.hero.xp, 0);
+    const plain = proto.stepWorld; proto.stepWorld = function (...args) { if (this !== g) { g.world.enemies[0].dead = true; g.world.enemies[0].life = 0; } return plain.apply(this, args); }; // 隊友那一步打死
+    g.stepWorld(0.016); assert.equal(g.hero.xp, 100, "滿級隊友打死的怪，經驗補給主角"); g.stepWorld(0.016); assert.equal(g.hero.xp, 100, "同一隻只算一次");
+    proto.stepWorld = plain; actors.dismiss(); g.save.heroes.barbarian.kept = JSON.parse(disk).heroes.barbarian.kept; g.world.terror = null;
+    // 別人在外面包一層（經驗加成）拆不掉時，不可每局多分一次
+    g.hero.level = 50; given = 0;
+    for (let i = 0; i < 3; i++) { await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 }); if (!i) { const inner = g.gainXp, outer = function (a) { return inner.call(this, a); }; root.__d2hooksKit.markInner(outer, inner); g.gainXp = outer; } actors.dismiss(); }
+    await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 }); given = 0; g.gainXp(100); assert.equal(given, 100, "多局之後仍只分一次");
+    actors.destroy(); console.log("✔ 通關事件、擊殺數、滿級代練、待選卡與存檔時機通過");
+  }
+
+  // 5a. 遊戲的經驗是「這一級內」的數字，升級後會歸小：升級後每次都要寫得回去
+  {
+    assert.equal(actorsLib.ahead({ level: 41, xp: 5 }, { level: 40, xp: 9000 }), true);
+    assert.equal(actorsLib.ahead({ level: 40, xp: 9001 }, { level: 40, xp: 9000 }), true);
+    assert.equal(actorsLib.ahead({ level: 40, xp: 9000 }, { level: 40, xp: 9000 }), false);
+    const { g, proto, root } = makeGame({ mode: "sc" });
+    g.save.heroes.barbarian = { kept: makeValidHero("barbarian", 40, 9000) };
+    // 和遊戲一樣：等級與經驗都是讀寫 hero 的存取器
+    g.hero = { level: 90, xp: 0, kit: g.kit };
+    for (const key of ["level", "xp"]) { delete g[key]; Object.defineProperty(proto, key, { get() { return this.hero[key]; }, set(v) { this.hero[key] = v; }, configurable: true }); }
+    proto.gainXp = function (amount) { this.hero.xp += amount; while (this.hero.xp >= 10000) { this.hero.xp -= 10000; this.hero.level++; } };
+    const actors = actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: makeStubLoad().load });
+    assert.equal((await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 })).ok, true);
+    const kept = () => g.save.heroes.barbarian.kept.run;
+    g.gainXp(1500); actors.commit();
+    assert.deepEqual([kept().level, kept().xp], [41, 500], "升級後經驗變小也要寫回");
+    g.gainXp(10000); actors.commit();
+    assert.deepEqual([kept().level, kept().xp], [42, 500], "同一場第二次升級要寫回");
+    g.gainXp(200); actors.dismiss();
+    assert.deepEqual([kept().level, kept().xp], [42, 700], "同級增加的經驗在收隊時寫回");
+    // 第二場接著練
+    assert.equal((await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 })).ok, true);
+    g.gainXp(9500); actors.dismiss();
+    assert.deepEqual([kept().level, kept().xp], [43, 200], "下一場從上次的等級繼續");
+    actors.destroy();
+    console.log("✔ 升級後的經驗每次都能寫回");
+  }
+
+  // 5. 專家模式不寫、主角職業不寫、格式不合不寫、線上拒用
+  {
+    // 專家模式：save.mode === "hc" -> 複本為 "sc"，commit 不寫回
+    const hc = makeGame({ mode: "hc" });
+    const stubHc = makeStubLoad();
+    const aHc = actorsLib.createActors({ root: hc.root, getGame: () => hc.g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: stubHc.load });
+    const rHc = await aHc.assemble([{ cls: "sorceress" }], { xpShare: 1 });
+    assert.equal(rHc.ok, true);
+    assert.equal(stubHc.seenSaves[0].mode, "sc", "專家模式複本必須反轉為 sc");
+    hc.g.gainXp(3000);
+    const beforeHc = JSON.stringify(hc.g.save);
+    assert.deepEqual(aHc.commit(), [], "專家模式不可寫回");
+    assert.equal(JSON.stringify(hc.g.save), beforeHc);
+    aHc.destroy();
+
+    // 格式不合不寫回
+    const bad = makeGame({ mode: "sc" });
+    const stubBad = makeStubLoad({ onSnapshot: () => ({ version: 1, cls: "sorceress", act: 4 }) });
+    const aBad = actorsLib.createActors({ root: bad.root, getGame: () => bad.g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: stubBad.load });
+    await aBad.assemble([{ cls: "sorceress" }], { xpShare: 1 });
+    bad.g.gainXp(3000);
+    const beforeBad = JSON.stringify(bad.g.save);
+    assert.deepEqual(aBad.commit(), [], "格式不合不可寫回");
+    assert.equal(JSON.stringify(bad.g.save), beforeBad);
+    aBad.destroy();
+
+    // paused 狀態 leaveRun 也會自動收隊並還原
+    const lv = makeGame({ mode: "sc" });
+    const origLeave = lv.g.leaveRun;
+    const aLv = actorsLib.createActors({ root: lv.root, getGame: () => lv.g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: makeStubLoad().load });
+    await aLv.assemble([{ cls: "sorceress" }], { xpShare: 0 });
+    lv.g.state = "paused";
+    lv.g.leaveRun();
+    assert.equal(aLv.status(), null, "paused leaveRun 應自動收隊");
+    assert.equal(lv.g.leaveRun, origLeave);
+    aLv.destroy();
+
+    // 線上模式：roster 為空、assemble 拒絕
+    const on = makeGame({ mode: "sc", online: true });
+    const aOn = actorsLib.createActors({ root: on.root, getGame: () => on.g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: makeStubLoad().load });
+    assert.deepEqual(aOn.roster(), []);
+    assert.equal((await aOn.assemble([{ cls: "sorceress" }])).ok, false);
+    aOn.destroy();
+    console.log("✔ 專家模式、格式不合、paused 離場、線上拒用通過");
+  }
+
+  finished = true;
+  console.log("mod-actors：全部檢查通過");
+})().catch((e) => { console.error(e); process.exit(1); });

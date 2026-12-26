@@ -12,13 +12,13 @@
 1. 到[官網](https://d2-survivors-toolkit.nojackno2.workers.dev/)下載並安裝工具包。
 2. 開啟工具包，進入「Mod」頁。這裡的 mod 會直接列出來，不必另外下載檔案。
 3. 按「安裝」，再打開開關。
-4. 啟動遊戲，在營地的傳送點選「Mod」進入。每日任務不必另外進入，打任何關卡都會累積。
+4. 啟動遊戲，在營地的傳送點選「Mod」進入。隊伍和每日任務不必另外進入，打開就生效。
 
 ## 使用前先知道
 
 - 只限單機，線上模式不會載入。
-- 使用你原本的存檔，不會憑空多出裝備，也不會推進主線或恐怖層。關掉 mod 後，同一份存檔可以直接用原版遊戲接著玩。
-- 可以同時開多個 mod。無盡模式、頭目連戰和隊伍出戰各有自己的傳送點項目，選哪個就玩哪個。
+- 使用你原本的存檔，得到的經驗、等級、裝備和金幣都會存檔。關掉 mod 後，同一份存檔可以直接用原版遊戲接著玩。
+- 可以同時開多個 mod。無盡模式和頭目連戰從傳送點選；隊伍和每日任務打開就在所有模式生效。
 - mod 以少為原則，只開想玩的就好。
 
 ## 玩法說明
@@ -32,7 +32,7 @@
 - 每 5 波出現一隻頭目，並發一次金幣獎勵，波次越高給越多。
 - 陣亡或自己離開就結算，記錄最高波次、存活時間和擊殺數。
 - 自動戰鬥選「無盡模式（mod）」會自己拉開距離繞場、優先打頭目；可設定打到第幾波回營，或藥水用完就回營補給。
-- 中途離開和原版一樣：這一局的經驗不保留，撿到的裝備和金幣會留下。關掉 mod 後可以用同一份存檔玩原版。
+- 這一局得到的經驗、等級、裝備和金幣都會存檔，中途離開或陣亡也留下。關掉 mod 後可以用同一份存檔玩原版。
 - 專家角色陣亡會真的死亡，所以專家模式預設不開放，可在設定中自行打開。
 
 ### 頭目連戰
@@ -48,11 +48,11 @@
 - 自動戰鬥選「頭目連戰（mod）」會鎖定目前的頭目，打完回營補給再開下一輪。
 - 不會推進主線或恐怖層，關掉 mod 後可以用同一份存檔玩原版。專家模式預設不開放。
 
-### 隊伍出戰
+### 隊伍
 
-讓存檔裡的其他職業變成隊友，一起出戰、一起升級。
+存檔裡的其他職業變成隊友，不論打什麼模式都一起出戰。
 
-- 從營地傳送點的「Mod」選隊伍出戰，會先開啟選單：最多帶七名隊友，連你一場八人，可以指定或隨機。
+- 打開後，任務、恐怖層、圍城和其他玩法都會帶隊友，進度照原版計算。按遊戲下方小面板的「隊伍」按鈕選人，最多七名，連你一場八人；沒選過就隨機帶三名。
 - 隊友是你存檔裡的其他職業，用他們自己的裝備和技能戰鬥，也會帶自己的傭兵。
 - 隊友會自己走位、找目標和閃避，但不會離你太遠。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。
 - 隊友不會換裝備。想調整裝備或技能，請切換到那個角色自己改。
@@ -61,7 +61,7 @@
 - 怪物會像《暗黑破壞神 2》多人遊戲一樣變強：每多一名隊友，血量多 50%，傷害多約 6%。八人時血量是單人的 4.5 倍，可在設定調整。
 - 隊友三不五時會說話：遇到頭目、升級、受傷或倒地時會有反應，在營地也會互相聊天。可以調整頻率或關閉。
 - 在營地時，其他角色和他們的傭兵會在你附近走動，也會站在倉庫或傳送點旁。點他們一樣可以切換角色。
-- 主線與恐怖層進度不會改變，你自己這一局的經驗不保留，撿到的裝備和金幣會留下。
+- 你和隊友得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用原版接著玩。
 
 ### 每日任務
 
@@ -106,7 +106,7 @@ Single-player gameplay mods for *D2 Survivors*. Each mod stands alone, so you on
 
 - Single-player only. Mods never load in online mode.
 - They use your normal save, add no items and never advance the campaign or Terror tiers. Turn a mod off and keep playing the same save in the base game.
-- Several mods can be on at once. Endless Mode, Boss Rush and Party each have their own waypoint entry, so you simply pick one.
+- Several mods can be on at once. Endless Mode and Boss Rush are picked at the waypoint; Party and Daily Quests work in every mode once turned on.
 
 ### Endless Mode
 
@@ -117,7 +117,7 @@ One battlefield, endless waves that keep getting stronger. See how long you last
 - A boss appears every 5 waves along with a gold reward that grows with the wave.
 - The run is scored when you die or leave: best wave, time survived and kills.
 - Auto battle has its own "Endless Mode (mod)" option that kites and focuses bosses. You can set a wave to return at, or return when potions run out.
-- Leaving works like the base game: experience from the run is not kept, but items and gold you picked up are. Turn the mod off and keep playing the same save.
+- Experience, levels, items and gold you earn are saved, even if you leave early or die. Turn the mod off and keep playing the same save.
 - Death is permanent for hardcore characters, so hardcore is off by default. You can allow it in the settings.
 
 ### Boss Rush
@@ -135,9 +135,9 @@ No regular monsters. Fight 14 bosses in order, each stronger than the last.
 
 ### Party
 
-Turns the other classes in your save into teammates who fight and level up with you.
+Your other characters join you as teammates in every mode.
 
-- Choose Party from the "Mod" entry at the camp waypoint. A menu opens where you bring up to seven teammates, picked or random, for a party of eight.
+- When on, teammates join quests, Terror tiers, sieges and other modes, and progress counts as usual. Use the Party button on the mini panel to pick up to seven; by default three random ones come.
 - Teammates are the other classes in your save. They fight with their own gear and skills and bring their own mercenaries.
 - They move, aim and dodge on their own but stay near you. Portraits at the top left show life and level. A fallen teammate returns after 30 seconds with no penalty.
 - Teammates never change gear. To adjust gear or skills, switch to that character yourself.
@@ -146,7 +146,7 @@ Turns the other classes in your save into teammates who fight and level up with 
 - Monsters scale like Diablo II multiplayer: 50% more life and about 6% more damage per teammate, so a full party of eight faces 4.5 times the life. You can change this in the settings.
 - Teammates talk now and then. They react to bosses, level-ups, injuries and falls, and chat with each other in camp. You can change how often or turn it off.
 - In camp your other characters and their mercenaries wander around near you and stop by the stash or waypoint. Click one to switch to it as usual.
-- Campaign and Terror progress never change. Your own experience from the run is not kept, but items and gold are.
+- Experience, levels, items and gold you and your teammates earn are saved, and the save keeps working in the original game.
 
 ### Daily Quests
 

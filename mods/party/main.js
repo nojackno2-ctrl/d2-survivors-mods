@@ -1,4 +1,7 @@
-// 隊伍出戰：把存檔裡的其他職業變成隊友。隊友的技能、裝備效果、傭兵由工具包的 api.party 交給遊戲原本的程式執行。
+// 隊伍（功能型 mod）：把存檔裡的其他職業變成隊友。隊友的技能、裝備效果、傭兵由 actors.js 交給遊戲原本的程式執行。
+// @include actors.js
+
+let crew = null; // 隊友引擎
 const CLASSES = {
   amazon: { "zh-TW": "亞馬遜", "zh-CN": "亚马逊", en: "Amazon" },
   sorceress: { "zh-TW": "魔法使", "zh-CN": "法师", en: "Sorceress" },
@@ -43,6 +46,7 @@ const CAMP_TALK = [
   [["今天要打幾層？", "今天要打几层？", "How many tiers today?"], ["打到你叫救命為止", "打到你叫救命为止", "Until you beg to stop"]],
   [["誰拿了我的藥水", "谁拿了我的药水", "Who took my potions?"], ["不是我", "不是我", "Wasn't me"]],
 ];
+let campReady = true;
 const SIZE = 7; // 連自己一場八人
 let state = null;
 
@@ -60,14 +64,14 @@ function speak(api, cls, list, { force = false } = {}) {
   if (!cls || gap === Infinity || (!force && now - talk.at < gap) || now - talk.at < 1200) return false;
   let line = pickOne(list);
   if (line[0] === talk.last) line = pickOne(list); // 盡量不連說同一句
-  if (!api.party.say(cls, phrase(api, line), 4)) return false;
+  if (!crew.say(cls, phrase(api, line), 4)) return false;
   talk.at = now; talk.last = line[0];
   return true;
 }
 const standing = () => (state?.last || []).filter((m) => m.down === null).map((m) => m.cls);
 function banter(api) {
   const now = Date.now();
-  if (talk.reply && now >= talk.reply.at) { const r = talk.reply; talk.reply = null; api.party.say(r.cls, phrase(api, r.line), 4); talk.at = now; }
+  if (talk.reply && now >= talk.reply.at) { const r = talk.reply; talk.reply = null; crew.say(r.cls, phrase(api, r.line), 4); talk.at = now; }
   const gap = GAP[api.settings.get("chat")] ?? GAP.normal;
   if (gap === Infinity || now < talk.idleAt) return;
   talk.idleAt = now + gap * (1.2 + Math.random() * 1.8);
@@ -75,7 +79,7 @@ function banter(api) {
 }
 function campTalk(ctx, api) {
   if (!banter(api)) return;
-  const who = api.party.roster({ includeFresh: true }).map((x) => x.cls).sort(() => Math.random() - 0.5);
+  const who = crew.roster({ includeFresh: true }).map((x) => x.cls).sort(() => Math.random() - 0.5);
   if (!who.length) return;
   if (who.length > 1 && Math.random() < 0.4) {
     const pair = pickOne(CAMP_TALK);
@@ -116,7 +120,7 @@ function readPick(api) {
     merc: p.merc !== false,
   };
 }
-const available = (api, mode) => api.party.roster({ includeFresh: mode === "training" });
+const available = (api, mode) => crew.roster({ includeFresh: mode === "training" });
 
 function choose(list, members) {
   const out = [], left = list.slice();
@@ -131,32 +135,61 @@ function tidy(members) {
   return members.map((m) => (m === "random" || m === "none" || !seen.has(m)) ? (seen.add(m), m) : "random");
 }
 
-function openMenu(api, { start, tier, tiers }) {
+// ── 遊戲下方小面板原本的「隊伍」按鈕 ──
+// 原版按下去是傭兵畫面；改成開隊伍選單。O 鍵和點傭兵頭像不變。停用時還原。
+let button = null, held = null;
+function hookButton(api) {
+  const panel = api.game.raw()?.hud?.d2, el = panel?.partyButton;
+  if (!el || button?.el === el) return;
+  unhookButton();
+  const vanilla = el.onclick, click = () => { panel.hideHover?.(); openMenu(api, vanilla ? () => vanilla.call(el) : null); };
+  el.onclick = click;
+  // 原版沒有傭兵時按鈕是灰的；有隊伍選單就一直可以按
+  const ready = typeof panel.partyReady === "function" ? api.game.wrap(panel, "partyReady", (original) => function () { return original.call(this, true); }) : null;
+  try { panel.partyReady?.(true); } catch {}
+  button = { el, vanilla, click, ready };
+}
+function unhookButton() {
+  if (!button) return;
+  if (button.el.onclick === button.click) button.el.onclick = button.vanilla;
+  try { button.ready?.restore(); } catch {}
+  button = null;
+}
+// 戰鬥中開選單時先停住，關掉再繼續
+function hold(api) { const g = api.game.raw(); if (g?.state === "playing") { g.state = "paused"; held = { g, world: g.world }; } }
+function release() { const h = held; held = null; if (h && h.g.state === "paused" && h.g.world === h.world) h.g.state = "playing"; }
+
+function openMenu(api, openMerc) {
+  if (api.game.raw()?.state !== "playing" && !api.game.raw()?.camp) return;
+  const inFight = !api.game.raw().camp;
+  hold(api);
   const pick = readPick(api);
-  const everyone = api.party.roster({ includeFresh: true });
+  const everyone = crew.roster({ includeFresh: true });
   const option = (x) => [x.cls, `${className(api, x.cls)}　Lv.${x.level}${x.fresh ? tr(api, "（新角色，限代練）", "（新角色，限代练）", " (new, training only)") : x.merc ? tr(api, "　有傭兵", "　有佣兵", " + mercenary") : ""}`];
   const members = [["random", tr(api, "隨機", "随机", "Random")], ...everyone.map(option), ["none", tr(api, "不帶", "不带", "Empty")]];
   const ready = everyone.filter((x) => !x.fresh).length;
   const note = tr(api, `最多帶七名隊友，連你一場八人。練過的角色有 ${ready} 個。`, `最多带七名队友，连你一场八人。练过的角色有 ${ready} 个。`, `Bring up to seven teammates for a party of eight. You have ${ready} other character(s) ready.`)
     + (ready < everyone.length ? tr(api, "\n選「代練」可以帶還沒練過的職業，從 1 級開始升級。", "\n选“代练”可以带还没练过的职业，从 1 级开始升级。", "\nTraining mode can also bring new classes from level 1.") : "");
-  api.ui.openForm({
-    title: tr(api, "隊伍出戰", "队伍出战", "Party"),
-    note,
+  const opened = api.ui.openForm({
+    title: tr(api, "隊伍", "队伍", "Party"),
+    note: note + (inFight ? tr(api, "\n更改後從下一場開始生效。", "\n更改后从下一场开始生效。", "\nChanges apply from the next run.") : ""),
     fields: [
       ...pick.members.map((value, i) => ({ key: "m" + i, label: tr(api, `隊友 ${i + 1}`, `队友 ${i + 1}`, `Teammate ${i + 1}`), options: members, value: members.some(([v]) => v === value) ? value : "random" })),
-      ...(tiers.length ? [{ key: "tier", label: tr(api, "恐怖層數", "恐怖层数", "Terror tier"), value: tier, options: [...new Set([tier, ...tiers])].sort((a, b) => b - a).map((x) => [x, x]) }] : []),
       { key: "mode", label: tr(api, "模式", "模式", "Mode"), value: pick.mode, options: [["normal", tr(api, "一般（隊友得一半經驗）", "一般（队友得一半经验）", "Normal (half experience)")], ["training", tr(api, "代練（隊友得全部經驗）", "代练（队友得全部经验）", "Training (full experience)")]] },
       { key: "skills", label: tr(api, "升級選技能", "升级选技能", "Skill picks"), value: pick.skills, options: [["balanced", tr(api, "均衡", "均衡", "Balanced")], ["focused", tr(api, "專精主力技能", "专精主力技能", "Focus main skill")]] },
       { key: "merc", label: tr(api, "隊友的傭兵", "队友的佣兵", "Teammates' mercenaries"), value: pick.merc ? "yes" : "no", options: [["yes", tr(api, "一起帶", "一起带", "Bring")], ["no", tr(api, "不帶", "不带", "Leave")]] },
     ],
     buttons: [
       { id: "cancel", label: tr(api, "返回", "返回", "Back") },
-      { id: "full", label: tr(api, "全員出戰", "全员出战", "Full party") },
+      ...(openMerc ? [{ id: "merc", label: tr(api, "傭兵畫面", "佣兵画面", "Mercenary") }] : []),
+      { id: "full", label: tr(api, "全員", "全员", "Everyone") },
+      { id: "none", label: tr(api, "都不帶", "都不带", "Go solo") },
       { id: "reroll", label: tr(api, "重新抽選", "重新抽选", "Reroll") },
-      { id: "go", label: tr(api, "出發", "出发", "Start"), primary: true },
+      { id: "go", label: tr(api, "儲存", "保存", "Save"), primary: true },
     ],
   }, (id, v, form) => {
     const slots = Array.from({ length: SIZE }, (_, i) => v["m" + i]);
+    if (id === "none") { for (let i = 0; i < SIZE; i++) form.set("m" + i, "none"); return true; }
     if (id === "full") { for (let i = 0; i < SIZE; i++) form.set("m" + i, "random"); return true; }
     if (id === "reroll") {
       // 維持目前人數，重新抽一批人
@@ -164,21 +197,24 @@ function openMenu(api, { start, tier, tiers }) {
       for (let i = 0; i < SIZE; i++) form.set("m" + i, list[i]?.cls || "none");
       return true;
     }
+    release();
+    if (id === "merc") { openMerc(); return false; }
     if (id !== "go") return false;
     api.storage.set("pick", { members: tidy(slots), mode: v.mode, skills: v.skills, merc: v.merc === "yes" });
-    start(v.tier ? { tier: Number(v.tier) } : {});
     return false;
   });
+  if (!opened) release();
 }
 
 function render(api) {
-  const members = api.party.status()?.members;
+  const members = crew.status()?.members;
+  api.ui.setBannerLeft(members ? 64 : 0); // 左上角有隊友頭像時讓開
   if (state && members) state.last = members;
   if (!state) return api.ui.setBanner([]);
   // 平常看左上角的頭像就好；只有需要說明時，或玩家想看文字時才顯示
   if (!api.settings.get("showBanner")) return api.ui.setBanner(state.note ? [state.note] : []);
-  const lines = [tr(api, "隊伍出戰", "队伍出战", "Party") + (state.pick.mode === "training" ? tr(api, "｜代練", "｜代练", " | Training") : "")];
-  const live = api.party.status()?.members;
+  const lines = [tr(api, "隊伍", "队伍", "Party") + (state.pick.mode === "training" ? tr(api, "｜代練", "｜代练", " | Training") : "")];
+  const live = crew.status()?.members;
   if (state.note) lines.push(state.note);
   for (const m of live || state.last || []) {
     const hp = m.maxLife > 0 ? Math.max(0, Math.round(m.life / m.maxLife * 100)) : 0;
@@ -196,12 +232,13 @@ function toughen(api, mates) {
 
 async function gather(api) {
   const mine = state, pick = mine.pick;
+  if (pick.members.every((m) => m === "none")) { mine.note = ""; return; } // 玩家選擇自己打
   const team = choose(available(api, pick.mode), pick.members);
   if (!team.length) { mine.note = tr(api, "沒有可以出戰的隊友", "没有可以出战的队友", "No teammates available"); render(api); return; }
   toughen(api, team.length); // 一進場就加強，先出現的怪也算
   mine.note = tr(api, "隊友集合中…", "队友集合中…", "Gathering the party…");
   render(api);
-  const result = await api.party.assemble(team.map((x) => ({ cls: x.cls, name: className(api, x.cls), fresh: x.fresh })), {
+  const result = await crew.assemble(team.map((x) => ({ cls: x.cls, name: className(api, x.cls), fresh: x.fresh })), {
     xpShare: pick.mode === "training" ? 1 : api.settings.get("normalXpShare"),
     skills: pick.skills,
     merc: pick.merc,
@@ -220,26 +257,34 @@ async function gather(api) {
 
 export default {
   onLoad(api) {
-    state = null;
-    api.onCleanup(() => { api.party.dismiss(); api.party.stopCamp(); api.ui.setBanner([]); });
+    state = null; crew = actorsLib.createActors(api.game, (level, msg) => (api.log[level] || api.log.error)(msg));
+    hookButton(api);
+    api.onCleanup(() => { release(); unhookButton(); crew.dismiss(); crew.stopCamp(); api.ui.setBanner([]); });
   },
   onCamp(_ctx, api) {
-    if (api.settings.get("campWalk")) api.party.startCamp();
+    hookButton(api);
+    campReady = !api.settings.get("campWalk") || crew.startCamp();
     talk.reply = null; talk.idleAt = Date.now() + 4000;
   },
-  onEnter(entry, api) { openMenu(api, entry); },
   onWorldStart(ctx, api) {
     if (!ctx.inRun) return;
-    state = { pick: readPick(api), levels: {}, seen: {}, note: "", last: null };
+    hookButton(api);
+    state = { worldId: ctx.worldId, pick: readPick(api), levels: {}, seen: {}, note: "", last: null };
     return gather(api);
   },
   onTick(_dt, ctx, api) {
     if (!state) return;
+    // 換幕、開角色畫面、巴爾之後接續下一難度都還是同一局：保留怪物倍率與隊伍狀態
+    if (!ctx.inRun && ctx.worldId === state.worldId && ["travel", "character", "town", "loading", "dead"].includes(ctx.state)) return;
     if (!ctx.inRun) { api.run.setEnemyScale(null); render(api); state = null; talk.reply = null; return; }
     render(api);
     if (state.last) fightTalk(ctx, api);
   },
-  onCampTick(ctx, api) { campTalk(ctx, api); },
+  diagnostics: () => crew?.status() || null,
+  onCampEnd() { crew.stopCamp(); },
+  onCampTick(ctx, api) {
+    if (!campReady) campReady = crew.startCamp(); // 其他角色的外觀還沒載入完時再試
+    campTalk(ctx, api);
+  },
   onUnload(api) { api.run.setEnemyScale(null); state = null; },
-  autoModes: { party: { plan: () => ({ goal: "auto" }) } },
 };

@@ -2,7 +2,8 @@
 "use strict";
 const fs = require("node:fs"), path = require("node:path"), zlib = require("node:zlib"), crypto = require("node:crypto");
 const ROOT = path.resolve(__dirname, ".."), MODS = path.join(ROOT, "mods"), OUT = path.join(ROOT, "dist");
-const MIN_TOOLKIT = "1.2.12";
+const { bundle } = require("./bundle.cjs");
+const MIN_TOOLKIT = "1.2.12"; // 第一個支援 mod 的版本。只有真的需要新功能的 mod 才在 mod.json 寫 minToolkit
 
 const crcTable = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 const crc32 = (buf) => { let c = 0xffffffff; for (const b of buf) c = crcTable[(c ^ b) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -28,13 +29,13 @@ const mods = fs.readdirSync(MODS).filter((d) => fs.existsSync(path.join(MODS, d,
   const manifest = JSON.parse(fs.readFileSync(path.join(MODS, dir, "mod.json"), "utf8"));
   if (!manifest.guide?.["zh-TW"]?.length || !manifest.guide?.en?.length) throw new Error(dir + "：缺玩法說明（guide）");
   for (const lines of Object.values(manifest.guide)) if (lines.length > 12 || lines.some((x) => [...x].length > 200)) throw new Error(dir + "：玩法說明最多 12 行、每行 200 字");
-  const data = zip([["mod.json", read(path.join(MODS, dir, "mod.json"))], [manifest.entry, read(path.join(MODS, dir, manifest.entry))]]);
+  const data = zip([["mod.json", read(path.join(MODS, dir, "mod.json"))], [manifest.entry, Buffer.from(bundle(path.join(MODS, dir, manifest.entry)), "utf8")]]);
   const file = `${manifest.id}-${manifest.version}.zip`;
   fs.writeFileSync(path.join(OUT, file), data);
   return {
     id: manifest.id, version: manifest.version, names: manifest.names, descriptions: manifest.descriptions, guide: manifest.guide,
-    save: manifest.save || "isolated", hooks: manifest.declares?.hooks || [], ...(manifest.autoModes?.length && { autoModes: manifest.autoModes }), ...(manifest.waypoint?.length && { waypoint: manifest.waypoint }),
-    conflictsWith: manifest.conflictsWith || [], game: manifest.game, minToolkit: MIN_TOOLKIT,
+    save: manifest.save || "isolated", kind: manifest.kind || "mode", hooks: manifest.declares?.hooks || [], ...(manifest.autoModes?.length && { autoModes: manifest.autoModes }), ...(manifest.waypoint?.length && { waypoint: manifest.waypoint }),
+    conflictsWith: manifest.conflictsWith || [], game: manifest.game, minToolkit: manifest.minToolkit || MIN_TOOLKIT,
     file, sha256: crypto.createHash("sha256").update(data).digest("hex"), size: data.length,
   };
 });

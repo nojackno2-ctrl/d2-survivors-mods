@@ -10,12 +10,13 @@ const LOADER_PATH = [process.env.D2_TOOLKIT, "../D2倖存者", "../d2-int"].filt
   .map((dir) => path.resolve(MODS_ROOT, dir, "helper/mods.js")).find((file) => fs.existsSync(file));
 if (!LOADER_PATH) { console.log("找不到工具包的 mod 載入器，略過測試（用 D2_TOOLKIT 指定工具包資料夾）"); process.exit(0); }
 const modsLib = require(LOADER_PATH);
+const { bundle } = require("../tools/bundle.cjs");
 
 function readMod(folder) {
   const dir = path.join(MODS_ROOT, "mods", folder);
   return {
     manifest: JSON.parse(fs.readFileSync(path.join(dir, "mod.json"), "utf8")),
-    source: fs.readFileSync(path.join(dir, "main.js"), "utf8"),
+    source: bundle(path.join(dir, "main.js")),
   };
 }
 
@@ -884,7 +885,7 @@ console.log("✔ 回營地結算原因正確");
   assert.equal(bossRush.manifest.autoModes[0].base, "fixedTier");
   assert.deepEqual(bossRush.manifest.autoModes[0].settings, ["rounds", "restSec", "clearLootSec"]);
 
-  assert.equal(dailyQuests.manifest.autoModes, undefined, "每日任務不可宣告 autoModes");
+  assert.equal(dailyQuests.manifest.autoModes, undefined, "每日任務不可宣告 autoModes"); assert.equal(dailyQuests.manifest.kind, "feature");
 
   // (a) survive 決策表
   const gE = makeFakeGame();
@@ -1027,7 +1028,7 @@ console.log("✔ 回營地結算原因正確");
   const loader = modsLib.createModLoader({ root: { __d2autobotGame: g }, manualLoop: true });
   let left = 0;
   g.leaveRun = () => { left++; g.camp = {}; g.state = "camp"; };
-  assert.equal(loader.load([{ manifest: JSON.parse(fs.readFileSync(path.join(dir, "mod.json"), "utf8")), source: fs.readFileSync(path.join(dir, "main.js"), "utf8"), data: {} }]).ok, true);
+  assert.equal(loader.load([{ manifest: JSON.parse(fs.readFileSync(path.join(dir, "mod.json"), "utf8")), source: bundle(path.join(dir, "main.js")), data: {} }]).ok, true);
   loader.pump(1000);
   g.world.kills = 40; g.kills = 40; g.world.time = 60; loader.pump(2000);
   assert.equal(left, 0);
@@ -1038,4 +1039,49 @@ console.log("✔ 回營地結算原因正確");
   console.log("✔ 範例 mod（限時搶金）通過");
 }
 
+// 隊伍：換幕、開角色畫面、陣亡後接續都還是同一局，怪物倍率要保留；回營地才清掉
+{
+  const vm = require("node:vm"), src = readMod("party").source.replace("export default", "globalThis.setCrew = (x) => { crew = x; }; globalThis.mod =");
+  const ctx = vm.createContext({ Math, Date, console }); vm.runInContext(src, ctx);
+  const scales = [], kept = { get: () => null, set() {} };
+  const panelGame = { state: "playing", camp: null, world: {}, hud: {} };
+  const api = {
+    game: { raw: () => panelGame, wrap: (o, k, make) => { const old = o[k]; o[k] = make(old); return { restore() { o[k] = old; } }; } },
+    storage: kept, settings: { get: (k) => ({ enemyLifePerMate: 0.5, enemyDamagePerMate: 0.0625, normalXpShare: 0.5 })[k] }, log: { info() {}, warn() {} }, ui: { setBanner() {}, setBannerLeft() {} }, onCleanup() {},
+    party: { roster: () => [{ cls: "paladin", level: 9 }], assemble: async () => ({ ok: true, members: ["paladin"] }), status: () => ({ members: [] }), say() {}, dismiss() {}, stopCamp() {} },
+    run: { setEnemyScale: (x) => scales.push(x) },
+  };
+  const at = (state, worldId = 1) => ({ state, worldId, inRun: ["playing", "levelUp", "paused"].includes(state), playerLifeRatio: 1 });
+  ctx.setCrew(api.party);
+  ctx.mod.onWorldStart(at("playing"), api); assert.equal(scales.at(-1).hpMult, 1.5);
+  for (const s of ["travel", "playing", "character", "playing", "dead", "travel", "playing"]) ctx.mod.onTick(0.2, at(s), api);
+  assert.ok(scales.every(Boolean), "同一局不可清掉怪物倍率");
+  ctx.mod.onTick(0.2, at("camp", 2), api); assert.equal(scales.at(-1), null, "回營地要清掉");
+  // 進營地時其他角色還沒載入完：要再試，成功後就不再重複
+  let tries = 0; const banners = []; api.party.startCamp = () => ++tries >= 3; api.ui.setBanner = (x) => banners.push(x);
+  const get = api.settings.get; api.settings.get = (k) => k === "campWalk" ? true : k === "chat" ? "off" : get(k); ctx.setTimeout = () => 0;
+  ctx.mod.onCamp({}, api); for (let i = 0; i < 6; i++) ctx.mod.onCampTick({}, api); assert.equal(tries, 3); assert.equal(banners.length, 0);
+  // 遊戲原本的「隊伍」按鈕改開選單：戰鬥中先暫停、關掉繼續；傭兵畫面仍打得開；停用時還原
+  {
+    let mercs = 0, forms = [], greys = []; const el = { onclick: () => mercs++ }, vanilla = el.onclick, panel = { partyButton: el, hideHover() {}, partyReady(x) { greys.push(x); } };
+    panelGame.hud.d2 = panel; api.lang = "zh-TW"; api.ui.openForm = (spec, act) => { forms.push({ spec, act }); return {}; }; const ends = []; api.onCleanup = (f) => ends.push(f);
+    ctx.mod.onWorldStart(at("playing", 3), api); assert.notEqual(el.onclick, vanilla); panel.partyReady(false); assert.equal(greys.at(-1), true, "沒有傭兵也要能按");
+    el.onclick(); assert.equal(panelGame.state, "paused"); assert.match(forms[0].spec.note, /下一場/); assert.equal(forms[0].act("full", {}, { set() {} }), true); assert.equal(panelGame.state, "paused", "還在選就不能繼續");
+    forms[0].act("cancel", {}); assert.equal(panelGame.state, "playing"); el.onclick(); forms[1].act("merc", {}); assert.deepEqual([mercs, panelGame.state], [1, "playing"]);
+    panelGame.camp = {}; panelGame.state = "camp"; el.onclick(); assert.equal(panelGame.state, "camp"); assert.doesNotMatch(forms[2].spec.note, /下一場/);
+    const wrapped = panel.partyReady; vm.runInContext("unhookButton()", ctx); assert.equal(el.onclick, vanilla); assert.notEqual(panel.partyReady, wrapped);
+  }
+  console.log("✔ 隊伍：換幕保留倍率、回營地清除、營地重試通過");
+}
+// 隊伍：引擎在 mod 裡，只靠 api.game；在真正的載入器裡進出營地不出錯
+{
+  const { manifest, source } = readMod("party"); assert.ok(source.includes("const actorsLib") && !/^\/\/ @include/m.test(source)); assert.ok(manifest.permissions.includes("game")); assert.equal(manifest.kind, "feature"); assert.equal(manifest.waypoint, undefined);
+  const g = makeFakeGame(); let clock = 0;
+  const loader = modsLib.createModLoader({ root: {}, getGame: () => g, manualLoop: true, now: () => clock, tickMs: 0 });
+  assert.deepEqual(loader.load([{ manifest, source, settings: {}, data: {} }]).loaded, ["community.party"]);
+  g.camp = { heroes: [] }; g.state = "camp"; for (let i = 0; i < 3; i++) loader.pump(clock += 1000); g.camp = null; g.state = "playing"; loader.pump(clock += 1000);
+  assert.deepEqual([loader.state().mods[0].active, loader.state().mods[0].errors || 0], [true, 0]); loader.destroy();
+  console.log("✔ 隊伍：自帶引擎載入與進出營地通過");
+}
+require("node:child_process").execFileSync(process.execPath, [path.join(__dirname, "actors.cjs")], { stdio: "inherit" });
 console.log("全部測試通過");

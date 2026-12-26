@@ -1,0 +1,807 @@
+// 單機 Mod 用的「其他角色」：把存檔裡的其他職業放進戰局與營地。
+// 做法：每個隊友有一個代理遊戲物件（繼承正式的 Game）和一個分身場景（繼承正式的 world），
+// 再交給遊戲自己的 stepWorld 執行，只放行技能、攻擊、傭兵等步驟，所以技能、裝備效果、傭兵都是原版的。
+// 隊友只用存檔的複本；要保存的只有經驗、等級與技能，而且只寫回該職業原本就有的欄位。
+// 這份引擎跟著隊伍 mod 更新，不屬於工具包核心；只靠 api.game 的通用功能（見工具包官網的 mod 規範）。
+const actorsLib = (() => {
+  "use strict";
+
+  const REVIVE_SEC = 30, MAX_ACTORS = 7, STEP_BUDGET_MS = 2.5, MAX_LEVEL = 99;
+  const STAGE_EVENTS = new Set(["actCleared", "cloneSlain", "primeSlain"]);
+  const CORPSE_SEC = 40, CORPSE_UNDER = 30; // 屍體留多久（秒）、畫在活人下面
+  const CLASSES = ["amazon", "sorceress", "necromancer", "paladin", "barbarian", "druid", "assassin", "warlock"];
+  const MELEE = new Set(["barbarian", "paladin", "assassin", "druid"]);
+  const ZERO = Object.freeze({ x: 0, y: 0 });
+  const own = (o, k, v) => Object.defineProperty(o, k, { value: v, writable: true, configurable: true, enumerable: true });
+  const finite = Number.isFinite;
+  const clone = (v) => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+  const hypot = Math.hypot;
+  // 遊戲的經驗是「這一級內」的數字，升級後會歸小：要先比等級，同級才比經驗
+  const ahead = (a, b) => a.level > b.level || (a.level === b.level && a.xp > b.xp);
+
+  // 從遊戲原始碼的固定寫法找出需要的函式；壓縮後的名稱每版不同，不可寫死。找不到就回報缺哪一個。
+  const PATTERNS = [
+    [/async swapHero\(e\)\{let t=this\.camp,n=([\w$]+)\(e\)/, ["kitOf"]],
+    [/this\.build=([\w$]+)\(this\.kit,`normal`\)/, ["newBuild"]],
+    [/let o=([\w$]+)\(this\.save,this\.kit\.id\);if\(o\)try\{[\w$]+\(this\.save,this\.build\),([\w$]+)\(this\.build,o\.build\),([\w$]+)\(a,o\.build\.history,([\w$]+)\(this\.gearOn,this\.charmsOn\)\)/, ["heroOf", "loadBuild", "replayHistory", "gearTotals"]],
+    [/this\.gearOn=([\w$]+)\(this\.equippedOf\(this\.kit\.id\)/, ["activeGear"]],
+    [/Promise\.all\(\[([\w$]+)\(e\),([\w$]+)\(e,this\.equippedOf\(e\.id\)\),this\.classArt\.start\(/, ["classSheets", "wornLook"]],
+    [/this\.heroLook=c\?\?([\w$]+)\(Object\.keys\(/, ["plainLook"]],
+    [/n=\(\)=>([\w$]+)\(t,this\.world,e,([\w$]+)\(this\.world\.player\)\),r=n\(\);if\(([\w$]+)\(r\)\)\{([\w$]+)\(t\),[\w$]+\(\)&&this\.autoPlace\(\(\)=>([\w$]+)\(t,this\.world\.player\)\)/, ["levelCards", "weaponOf", "onlyPoints", "bankPoints", "placePoints"]],
+    [/pick:n=>\{([\w$]+)\(t,this\.world,r\[n\]\)/, ["takeCard"]],
+    [/snapshot:\(\)=>([\w$]+)\(this\.runHost\(\)\)/, ["snapshot"]],
+  ];
+  const OPTIONAL = [
+    [/this\.labels=n\.map\(\(e,t\)=>\{let i=([\w$]+)\(e,t===0/, ["label"]],
+    [/r=\(?this\.campLooks\.get\(n\);return r\|\|\(r=([\w$]+)\(e,t\)/, ["idleLook"]],
+    [/let t=([\w$]+)\(r\.grid,n\.x,n\.y,/, ["campStep"]],
+  ];
+
+  async function resolveNative(source, url, load) {
+    const imports = new Map();
+    for (const m of source.matchAll(/import\{([^}]*)\}from["'`]([^"'`]+)["'`]/g))
+      for (const part of m[1].split(",")) { const [name, local] = part.trim().split(/\s+as\s+/); imports.set(local || name, { name, file: m[2] }); }
+    const out = {}, missing = [];
+    const pick = async (list, required) => {
+      for (const [re, keys] of list) {
+        const m = re.exec(source);
+        for (let i = 0; i < keys.length; i++) {
+          let fn = null;
+          const from = m && imports.get(m[i + 1]);
+          if (from) { try { fn = (await load(new URL(from.file, url).href))?.[from.name]; } catch {} }
+          if (typeof fn === "function") out[keys[i]] = fn; else if (required) missing.push(keys[i]);
+        }
+      }
+    };
+    await pick(PATTERNS, true); await pick(OPTIONAL, false);
+    return { native: out, missing };
+  }
+
+  // 選技能卡：先升級已有的，再補新的；專精＝把主力技能優先升滿。
+  function chooseCard(cards, build, policy = "balanced") {
+    const skills = build?.skills || [], main = [...skills].sort((a, b) => (b.level || 0) - (a.level || 0))[0]?.id;
+    const score = (c) => {
+      switch (c?.type) {
+        case "evolve": return 120;
+        case "mastery": return 90;
+        case "skill": {
+          const have = skills.find((s) => s.id === c.id);
+          if (!have) return policy === "focused" ? (skills.length < 3 ? 70 : 35) : (skills.length < 6 ? 72 : 45);
+          return policy === "focused" ? (c.id === main ? 110 : 55) : 65 - (have.level || 0);
+        }
+        case "passive": return 50 + ((build?.passives?.[c.id] || 0) > 0 ? 8 : 0);
+        case "tree": return 40;
+        case "respec": return 1;
+        case "attribute": return 5;
+        default: return 10;
+      }
+    };
+    let best = 0;
+    for (let i = 1; i < cards.length; i++) if (score(cards[i]) > score(cards[best])) best = i;
+    return best;
+  }
+
+  // 遊戲讀檔時對保留角色的規則（saveTransfer 的 tF／BP／kP）：不合就會整筆丟掉，所以寫回前先檢查。
+  function heroFault(hero, cls) {
+    const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi, num = (v, lo) => typeof v === "number" && finite(v) && v >= lo;
+    if (!hero || hero.version !== 1 || hero.cls !== cls) return "角色資料格式不符";
+    if (hero.act !== 5 || !num(hero.time, 0) || hero.world?.kills !== 0 || hero.hero?.revives !== 0) return "角色狀態不是可保留的狀態";
+    const r = hero.run, b = hero.build;
+    if (!int(r?.level, 1, MAX_LEVEL) || !num(r.xp, 0) || !Array.isArray(r.pendingChests) || r.pendingChests.length) return "等級或經驗不正確";
+    if (!b || b.level !== r.level || !Array.isArray(b.skills) || !Array.isArray(b.history)) return "技能資料不正確";
+    if (b.history.filter((x) => x === "level").length !== r.level - 1) return "升級紀錄和等級對不上";
+    if (new Set(b.skills.map((s) => s.id)).size !== b.skills.length || !b.skills.every((s) => typeof s.id === "string" && int(s.level, 1, 99))) return "技能等級不正確";
+    if (!Object.values(b.attributes || {}).every((v) => num(v, 0))) return "屬性點不正確";
+    return "";
+  }
+
+  // access＝api.game；log(level, 訊息)
+  function createActors(access, log = () => {}) {
+    const getGame = () => access.raw(); // 線上、專家模式未允許或 mod 已停用時是 null
+    const emit = (level, msg) => { try { log(level, msg); } catch {} };
+    const online = () => !getGame();
+    let native = null, resolving = null, alive = true, hooks = [], gainHook = null, acting = null, party = null, campers = null;
+
+    async function prepare() {
+      if (native) return { ok: true };
+      resolving ??= (async () => {
+        const { url, text } = await access.source();
+        const r = await resolveNative(text, url, access.importModule);
+        if (r.missing.length) return { ok: false, reason: "這個遊戲版本不支援隊友（缺少 " + r.missing.join("、") + "）" };
+        native = r.native;
+        return { ok: true };
+      })().catch((e) => ({ ok: false, reason: String(e?.message || e) }));
+      const res = await resolving;
+      if (!res.ok) resolving = null;
+      return res;
+    }
+
+    // 營地裡站著哪些職業，就是這份遊戲檔有哪些職業（沒有資料片的玩家不會有術士）
+    let seenClasses = null;
+    function knownClasses(g) {
+      const list = (g.camp?.heroes || []).map((h) => h.cls);
+      if (list.length) seenClasses = [...new Set([...list, g.kit?.id].filter(Boolean))];
+      return seenClasses || CLASSES.filter((c) => c !== "warlock");
+    }
+    /** 存檔裡能當隊友的職業（不含目前操作的）。fresh＝還沒練過，只有代練時可用。 */
+    function roster({ includeFresh = false } = {}) {
+      const g = getGame(), save = g?.save;
+      if (!save || online()) return [];
+      const ids = [...new Set([...Object.keys(save.heroes || {}), ...(includeFresh ? knownClasses(g) : [])])];
+      const out = [];
+      for (const cls of ids) {
+        if (cls === g.kit?.id) continue;
+        const hero = save.heroes?.[cls], rec = hero?.run?.run?.level > 1 ? hero.run : hero?.kept || null, merc = save.mercs?.[cls];
+        if (!rec && !includeFresh) continue;
+        out.push({ cls, level: rec?.run?.level || 1, xp: rec?.run?.xp || 0, fresh: !rec, gear: Object.values(save.equippedByClass?.[cls] || {}).filter(Boolean).length, merc: merc?.active && !merc.hired?.[merc.active]?.dead ? merc.active : null });
+      }
+      return out.sort((a, b) => b.level - a.level);
+    }
+
+    // ── 建立隊友 ──
+    const quietHud = new Proxy({}, { get: (_, k) => k === "skillsOpen" || k === "questLogOpen" ? false : () => undefined, set: () => true });
+    function copySave(g) {
+      const save = clone(g.save);
+      // 遊戲的存檔函式會拒寫「模式和目前不同」的存檔：讓複本永遠不可能被寫成正式存檔。
+      save.mode = g.save.mode === "hc" ? "sc" : "hc";
+      return save;
+    }
+    async function build(g, w, cls, opts, save) {
+      const n = native, kit = n.kitOf(cls);
+      if (!kit) throw new Error("沒有這個職業：" + cls);
+      const rec = n.heroOf(save, cls), F = Object.create(g), W = Object.create(w);
+      if (!rec && !opts.fresh) throw new Error("這個職業還沒有角色");
+      const level = rec?.run?.level || 1;
+      own(F, "save", save); own(F, "world", W); own(F, "hud", quietHud); own(F, "steps", { tread: () => null, stop() {} });
+      own(F, "hero", { kit, build: n.newBuild(kit, "normal"), xp: rec?.run?.xp || 0, level, pendingLevelUps: rec ? Math.max(0, Math.floor(rec.run?.pendingLevelUps) || 0) : 1, pendingChests: [], slotPicks: [], walkTarget: null });
+      // 這兩份是遊戲的計算暫存，不可和主角共用
+      own(F, "manaShown", { ...g.manaShown, gear: null, charms: null, fuel: { ...g.manaShown?.fuel } }); own(F, "vitalityShown", { ...g.vitalityShown, player: null, gear: null, charms: null });
+      own(F, "deathTime", null); own(F, "moving", false); own(F, "castRest", Infinity); own(F, "drawnLook", null); own(F, "won", null); own(F, "clearing", null); own(F, "deposits", { arrive: () => 0, deposit: () => false });
+      Object.defineProperty(W, "time", { get: () => w.time, set() {}, configurable: true });
+      // 擊殺數與經驗球數量是整場共用的（怪量、精英群、畫面上的擊殺數都看它）
+      for (const k of ["kills", "gemCount", "remains"]) Object.defineProperty(W, k, { get: () => w[k], set(v) { w[k] = v; }, configurable: true });
+      // 隊友打死幕頭目時，通關事件要送回正式的場景，否則這一局永遠不會通關
+      const events = [];
+      Object.defineProperty(events, "push", { value(...list) { for (const e of list) { if (STAGE_EVENTS.has(e?.type)) w.events.push(e); else Array.prototype.push.call(this, e); } return this.length; } });
+      for (const [k, v] of Object.entries({ events, training: true, merc: null, mana: undefined, held: [], heldPassives: {}, gearHeld: [], synergy: 1, source: null, element: null, ally: true, acting: null, meter: undefined, dealt: { elements: {}, curse: {}, aura: {} }, clone: undefined, carry: () => false, loot: (item) => w.loot?.(item) })) own(W, k, v); // 掉落物照主角的撿拾篩選標記；隊友自己不撿
+      // 隊友打死的怪照樣算任務進度，但「頭目傷害的技能占比」「沒被頭目打到」只看主角，否則那幾個任務會永遠過不了
+      let quests = null, questsOf = null;
+      Object.defineProperty(W, "quests", { get() {
+        if (w.quests !== questsOf) { questsOf = w.quests; quests = questsOf ? Object.create(questsOf, { bossDealt: { value() {} }, bossHit: { value() {} } }) : questsOf; }
+        return quests;
+      }, set() {}, configurable: true });
+      const allow = new Set(["passives", "mana", "skills", "attack", "cast art", cls + " upkeep", "gear skills"]);
+      if (opts.merc !== false) { allow.add("merc"); allow.add("merc gear skills"); }
+      const errors = new Map(), rest = { down: false };
+      own(F, "frameGuard", { run(label, fn) {
+        // 血鴉的獎勵要趁屍體還在時判定；隊友這一步結束就會清掉屍體，所以在這裡請正式的遊戲判定
+        if (label === "blood raven") { try { g.noteRaven?.(); } catch {} return undefined; }
+        if (!allow.has(label) || (rest.down && !label.startsWith("merc"))) return undefined; // 倒地時只剩傭兵會動
+        try { return fn(); } catch (e) {
+          const c = (errors.get(label) || 0) + 1; errors.set(label, c);
+          if (c === 1) emit("error", `隊友 ${cls} 的「${label}」出錯：${e?.message || e}`);
+          if (c >= 20) allow.delete(label);
+          return undefined;
+        }
+      }, fail() {} });
+      const gear = F.equippedOf(cls) || {}, charms = F.charmsFor(cls, false);
+      const player = F.makePlayer(new w.player.sprite.constructor(), cls, gear, charms);
+      const worn = n.activeGear(gear, level, cls);
+      if (rec) { n.loadBuild(F.build, rec.build); n.replayHistory(player, rec.build.history, n.gearTotals(worn, charms)); }
+      player.level = F.build.level = level; player.life = player.maxLife;
+      own(F, "gearOn", worn); own(F, "charmsOn", charms); own(F, "gearOnTotals", n.gearTotals(worn, charms)); own(F, "gearOnSockets", "");
+      own(W, "player", player);
+      const spot = nearSpot(w, party?.actors.length || 0);
+      player.x = spot.x; player.y = spot.y; player.facingX = 0; player.facingY = 1;
+      own(F, "classArt", new g.classArt.constructor(g.art, g.bank));
+      kit.setUp?.(W);
+      const [sheets, look] = await Promise.all([n.classSheets(kit), n.wornLook(kit, gear), F.classArt.start?.(kit, [])]);
+      const anims = look || (Object.keys(sheets?.anims || {}).length ? n.plainLook(sheets.anims, cls) : null);
+      if (!anims) throw new Error("載入外觀失敗");
+      F.drawnLook = anims;
+      F.keepClassArt();
+      if (getGame()?.world !== w) { player.sprite.destroy(); return null; } // 載入期間已經離開這一局
+      w.layer.addChild(player.sprite);
+      if (opts.merc !== false) { try { F.bringMerc(); } catch (e) { emit("error", `隊友 ${cls} 的傭兵無法出場：${e?.message || e}`); } }
+      const melee = opts.melee ?? MELEE.has(cls);
+      const actor = { rest, drawn: new Set(), corpse: null, cls, name: opts.name || kit.name, F, W, w, player, melee, down: null, moving: false, aiAt: 0, goal: null, turn: Math.random() < 0.5 ? -1 : 1, range: 170 + Math.random() * 70, shiftAt: 0, wander: 0, target: null, hits: new WeakSet(), hurtAt: 0, owed: 0, errors, startXp: F.xp, startLevel: level, gained: 0, kills: 0, fresh: !rec, label: null };
+      nameTag(g, actor, level);
+      return actor;
+    }
+    // 頭上的名字是點陣圖，等級變了要重做一張
+    function nameTag(g, a, level) {
+      if (!native.label || !g?.labels?.addChild) return;
+      try { a.label?.destroy?.(); a.label = native.label(`${a.name} Lv.${level}`, "white"); a.label.zIndex = 1e6; a.label.visible = false; g.labels.addChild(a.label); } catch { a.label = null; }
+    }
+    function nearSpot(w, index) {
+      const a = (index * 2 + 1) * Math.PI / MAX_ACTORS, p = w.player, x = p.x + Math.cos(a) * 125, y = p.y + Math.sin(a) * 85;
+      try { return w.walls?.nearestOpen?.(x, y) || { x, y }; } catch { return { x, y }; }
+    }
+
+    // ── 左上角頭像：和官方傭兵一樣的大小、血條與位置，接在傭兵頭像下面 ──
+    const FACE = { w: 46, h: 41, bar: 4, gap: 4, top: 56 };
+    let strip = null;
+    // 各職業沒有現成的頭像圖：從角色本人的站立畫面截取頭部，所以看得到他實際穿戴的樣子
+    function facePicture(g, a) {
+      try {
+        const p = a.player, doc = access.document;
+        a.F.moving = false; a.F.animateHero(p);
+        const box = p.sprite.getLocalBounds(), full = g.app.renderer.extract.canvas({ target: p.sprite, resolution: 1 });
+        const out = doc.createElement("canvas"); out.width = FACE.w * 2; out.height = FACE.h * 2;
+        const c = out.getContext("2d"); c.imageSmoothingEnabled = false; c.fillStyle = "#000"; c.fillRect(0, 0, out.width, out.height);
+        // 每個職業和裝備的頭部高度不同：從身體中線往下找第一個有畫面的位置
+        const ox = Math.round(-box.x), oy = Math.round(-box.y), px = full.getContext("2d").getImageData(0, 0, full.width, full.height).data;
+        let head = -66;
+        scan: for (let y = Math.max(0, oy - 96); y < Math.min(full.height, oy - 30); y++) for (let x = ox - 5; x <= ox + 5; x++) if (px[(y * full.width + x) * 4 + 3] > 60) { head = y - oy; break scan; }
+        c.drawImage(full, ox - 14, oy + head - 3, 28, 25, 0, 0, out.width, out.height);
+        return out;
+      } catch { return null; }
+    }
+    function addFace(g, a) {
+      const doc = access.document, hud = doc?.getElementById?.("hud") || doc?.body;
+      if (!doc?.createElement || !hud?.appendChild) return;
+      if (!strip) {
+        strip = doc.createElement("div");
+        Object.assign(strip.style, { position: "absolute", margin: "0", left: "6px", right: "auto", top: FACE.top + "px", bottom: "auto", width: FACE.w + "px", transform: "none", display: "flex", flexDirection: "column", gap: FACE.gap + "px", pointerEvents: "none", zIndex: "3" });
+        // 和官方傭兵頭像放在同一層，跟著介面縮放
+        (doc.getElementById?.("merc")?.parentElement || hud).appendChild(strip);
+      }
+      const box = doc.createElement("div"), face = doc.createElement("div"), bar = doc.createElement("div"), fill = doc.createElement("div"), text = doc.createElement("div");
+      Object.assign(box.style, { width: FACE.w + "px", position: "relative" });
+      Object.assign(face.style, { width: FACE.w + "px", height: FACE.h + "px", background: "#000", overflow: "hidden", boxShadow: "inset 0 0 0 1px #5a4a32", position: "relative" });
+      Object.assign(bar.style, { width: FACE.w + "px", height: FACE.bar + "px", background: "#000", position: "relative" });
+      Object.assign(fill.style, { position: "absolute", left: "1px", top: "1px", height: "2px", background: "#18c018" });
+      Object.assign(text.style, { position: "absolute", inset: "0", display: "flex", alignItems: "flex-end", justifyContent: "flex-end", padding: "0 3px 1px", font: "bold 11px/1 sans-serif", color: "#f0e2c0", textShadow: "0 0 2px #000,0 0 2px #000" });
+      const pic = facePicture(g, a);
+      if (pic) { Object.assign(pic.style, { width: "100%", height: "100%", imageRendering: "pixelated", display: "block" }); face.appendChild(pic); }
+      else { const t = doc.createElement("div"); t.textContent = a.name.slice(0, 2); Object.assign(t.style, { font: "15px/41px sans-serif", color: "#e7d4a8", textAlign: "center" }); face.appendChild(t); }
+      face.appendChild(text); bar.appendChild(fill); box.appendChild(face); box.appendChild(bar); strip.appendChild(box);
+      a.face = { box, face, fill, text, shown: "" };
+    }
+    // 遊戲的介面層是置中縮放的 800×600：量實際位置，靠到和官方傭兵頭像同一直線
+    function alignStrip() {
+      const at = strip?.getBoundingClientRect?.();
+      if (!(at?.width > 0)) return;
+      const scale = at.width / FACE.w, want = 6 * scale;
+      if (Math.abs(at.left - want) > 1) strip.style.left = (parseFloat(strip.style.left) || 0) + (want - at.left) / scale + "px";
+    }
+    function paintFaces() {
+      if (party.actors.length && (party.paints = (party.paints || 0) + 1) % 30 === 1) alignStrip();
+      for (const a of party.actors) {
+        const f = a.face;
+        if (!f) continue;
+        const share = a.down === null ? Math.max(0, Math.min(1, a.player.life / a.player.maxLife)) : 0, label = a.down === null ? String(a.F.level) : Math.max(1, Math.ceil(party.opts.reviveSec - a.down)) + "s", shown = Math.round(share * 44) + label;
+        if (f.shown === shown) continue;
+        f.shown = shown;
+        f.fill.style.width = Math.round(share * 44) + "px"; f.fill.style.background = share > 0.66 ? "#18c018" : share > 0.33 ? "#d8b020" : "#d02818";
+        f.face.style.filter = a.down === null ? "" : "brightness(.35)"; f.text.textContent = label;
+      }
+    }
+    // ── 對話泡泡：畫在戰鬥特效上面，才看得清楚；用真實時間計，加速時也一樣 ──
+    const talk = new Map(); // 角色 -> { el, until }
+    let talkHost = null;
+    const clock = () => access.now();
+    function hush(who) {
+      const t = talk.get(who);
+      if (!t) return;
+      talk.delete(who);
+      try { t.el.remove(); } catch {}
+      if (!talk.size && talkHost) { try { talkHost.remove(); } catch {} talkHost = null; }
+    }
+    function speak(who, line, seconds) {
+      const doc = access.document;
+      if (!doc?.createElement || !doc.body?.appendChild || typeof line !== "string" || !line.trim()) return false;
+      hush(who);
+      if (!talkHost) {
+        talkHost = doc.createElement("div");
+        Object.assign(talkHost.style, { position: "fixed", inset: "0", overflow: "hidden", pointerEvents: "none", zIndex: "2" });
+        doc.body.appendChild(talkHost);
+      }
+      const el = doc.createElement("div");
+      el.textContent = line.trim().slice(0, 60);
+      Object.assign(el.style, { position: "absolute", left: "0", top: "0", visibility: "hidden", maxWidth: "240px", padding: "3px 10px", font: "14px/1.45 'Microsoft JhengHei','Noto Sans TC',sans-serif", color: "#f4e6c4", background: "rgba(20,15,9,.9)", border: "1px solid #8a744a", borderRadius: "9px", textAlign: "center", whiteSpace: "normal", width: "max-content" });
+      talkHost.appendChild(el);
+      const ms = Math.max(1, Math.min(10, Number(seconds) || 4)) * 1000;
+      talk.set(who, { el, until: clock() + ms });
+      // 離開營地或關卡後不再逐格重畫，到時間一樣要收掉
+      const timer = setTimeout(() => { if (talk.get(who)?.el === el) hush(who); }, ms + 300); timer?.unref?.();
+      return true;
+    }
+    function paintTalk(g, list) {
+      if (!talk.size) return;
+      const now = clock(), layer = g.layer?.position, scale = g.scale || 1;
+      for (const { who, x, y } of list) {
+        const t = talk.get(who);
+        if (!t) continue;
+        if (now >= t.until || !layer) { hush(who); continue; }
+        t.el.style.transform = `translate(${Math.round(x * scale + layer.x)}px,${Math.round(y * scale + layer.y)}px) translate(-50%,-100%)`;
+        t.el.style.visibility = "visible";
+      }
+    }
+    /** 讓某個職業說一句話：戰鬥中的隊友，或站在營地的角色。 */
+    function say(cls, line, seconds = 4) {
+      const g = getGame();
+      if (!alive || online() || !g) return false;
+      const a = party?.world === g.world && party.actors.find((x) => x.cls === cls);
+      if (a) return speak(a, line, seconds);
+      const c = campers?.camp === g.camp && campers?.list.find((x) => x.h.cls === cls);
+      return c ? speak(c, line, seconds) : false;
+    }
+    function dropFaces() { try { strip?.remove?.(); } catch {} strip = null; }
+
+    // ── 每一步 ──
+    // 隊友自己走位：各打各的目標、邊打邊繞、閃開投射物和怪群，沒怪時在附近巡邏；離玩家超過 LEASH 就跑回來。
+    const LEASH = 430, SIGHT = 400;
+    function think(a, w) {
+      const p = a.player, me = w.player, now = w.time, gap = hypot(me.x - p.x, me.y - p.y);
+      const weak = p.life < p.maxLife * 0.35 || party.opts.protect?.includes(a.cls);
+      const inLeash = (x, y) => { // 目的地一律拉回玩家附近
+        const dx = x - me.x, dy = y - me.y, d = hypot(dx, dy) || 1, max = LEASH * 0.9;
+        return d > max ? { x: me.x + dx / d * max, y: me.y + dy / d * max } : { x, y };
+      };
+      // 威脅：貼身的怪和快打到自己的投射物，往反方向退
+      let ax = 0, ay = 0, crowd = 0;
+      const keep = a.melee ? 0 : 105;
+      let best = Infinity, target = null;
+      for (const e of w.enemies) {
+        if (!e || e.dead || e.rank === "breakable") continue;
+        const dx = p.x - e.x, dy = p.y - e.y, d = hypot(dx, dy) || 1;
+        if (d < keep + (e.radius || 12)) { const f = 1 - d / (keep + 40); ax += dx / d * f; ay += dy / d * f; crowd++; }
+        if (hypot(e.x - me.x, e.y - me.y) > SIGHT) continue;
+        const taken = party.actors.reduce((n, o) => n + (o !== a && o.target === e && o.down === null ? 1 : 0), 0);
+        const big = e.rank === "boss" || e.rank === "actBoss";
+        // 打過的目標稍微優先（不來回換），別人在打的往後排（才會散開），頭目大家一起打
+        const cost = d - (e === a.target ? 70 : 0) + (big ? -240 : taken * 130 - (e.rank && e.rank !== "normal" ? 80 : 0));
+        if (cost < best) { best = cost; target = e; }
+      }
+      if (w.hostiles.length < 400) for (const h of w.hostiles) {
+        if (!h || h.dead) continue;
+        const dx = p.x - h.x, dy = p.y - h.y, d = hypot(dx, dy) || 1, v = hypot(h.vx || 0, h.vy || 0);
+        if (d > 130 || v < 1 || (dx * h.vx + dy * h.vy) <= 0) continue;
+        const side = Math.sign(dx * h.vy - dy * h.vx) || a.turn, miss = Math.abs(dx * h.vy - dy * h.vx) / v;
+        if (miss < 34) { ax += h.vy / v * side * 0.9; ay -= h.vx / v * side * 0.9; } // 往彈道側面閃
+      }
+      a.target = target;
+      if (gap > LEASH) { a.goal = { x: me.x + (p.x - me.x) / gap * 170, y: me.y + (p.y - me.y) / gap * 170 }; a.wander = 0; return; }
+      const flee = hypot(ax, ay);
+      if (flee > 0.25 && (!a.melee || weak)) { a.goal = inLeash(p.x + ax / flee * 110, p.y + ay / flee * 110); return; }
+      if (weak) { // 受重傷：躲到玩家後面，離怪遠一點
+        const e = target, dx = e ? me.x - e.x : -(me.steerX || 0), dy = e ? me.y - e.y : -(me.steerY || 1), d = hypot(dx, dy) || 1;
+        a.goal = { x: me.x + dx / d * 130, y: me.y + dy / d * 95 };
+        return;
+      }
+      if (target) {
+        const dx = p.x - target.x, dy = p.y - target.y, d = hypot(dx, dy) || 1, reach = (a.melee ? 40 : a.range) + (target.radius || 0);
+        if (d > reach * 1.25) { a.goal = inLeash(target.x + dx / d * reach * 0.85, target.y + dy / d * reach * 0.85); return; }
+        // 在射程內：每隔一下換位置，遠程繞圈、近戰繞到側面，不站著不動
+        if (now >= a.shiftAt) {
+          a.shiftAt = now + (a.melee ? 1.1 : 0.7) + Math.random() * 0.9;
+          if (Math.random() < 0.25) a.turn = -a.turn;
+          const ang = Math.atan2(dy, dx) + a.turn * (a.melee ? 0.9 : 0.5) * (0.6 + Math.random() * 0.8);
+          a.goal = inLeash(target.x + Math.cos(ang) * reach * 0.9, target.y + Math.sin(ang) * reach * 0.9);
+        }
+        return;
+      }
+      // 沒有怪：在玩家四周巡邏，玩家在移動就偏向前方
+      const onRoad = hypot(me.x - (a.sawX ?? me.x), me.y - (a.sawY ?? me.y)) > 6;
+      a.sawX = me.x; a.sawY = me.y;
+      if (now >= a.wander || (onRoad && gap > 260)) {
+        a.wander = now + 1.2 + Math.random() * 2.2;
+        const ang = onRoad ? Math.atan2(me.steerY || 0, me.steerX || 1) + (Math.random() - 0.5) * 2.4 : Math.random() * Math.PI * 2, r = 110 + Math.random() * 190;
+        a.goal = { x: me.x + Math.cos(ang) * r, y: me.y + Math.sin(ang) * r * 0.75 };
+      }
+    }
+    function walk(a, w, dt) {
+      const p = a.player, me = w.player;
+      const far = hypot(me.x - p.x, me.y - p.y);
+      if (far > 900) { const s = nearSpot(w, party.actors.indexOf(a)); p.x = s.x; p.y = s.y; a.goal = null; return; }
+      a.moving = false;
+      if (!a.goal) { p.stillFor = (p.stillFor || 0) + dt; return; }
+      const dx = a.goal.x - p.x, dy = a.goal.y - p.y, d = hypot(dx, dy);
+      if (d < 6) { a.goal = null; return; }
+      const speed = Math.max(p.speed || 150, far > 220 ? (me.speed || 150) * 1.15 : 0), len = Math.min(d, speed * dt), ux = dx / d, uy = dy / d, x0 = p.x, y0 = p.y;
+      const parts = w.walls?.slide ? Math.max(1, Math.ceil(len / 6)) : 1;
+      for (let i = 0; i < parts; i++) {
+        const next = w.walls?.slide ? w.walls.slide(p.x, p.y, ux * len / parts, uy * len / parts) : { x: p.x + ux * len, y: p.y + uy * len };
+        p.x = next.x; p.y = next.y;
+      }
+      const mx = p.x - x0, my = p.y - y0, m = hypot(mx, my);
+      if (m > 0.01) { a.moving = true; p.facingX = p.steerX = mx / m; p.facingY = p.steerY = my / m; p.stride = (p.stride || 0) + dt * (a.F.drawnLook?.stride || 14); p.stillFor = 0; }
+    }
+    function hurt(a, amount, type) {
+      const p = a.player;
+      if (!(amount > 0) || a.down !== null) return;
+      const cut = type ? Math.min(75, p.resist?.[type] || 0) : Math.min(50, p.damageReduced || 0);
+      if (!type && (p.block || 0) > 0 && Math.random() * 100 < Math.min(50, p.block)) return;
+      p.life -= amount * (p.damageTaken || 1) * (1 - cut / 100) * party.opts.damageTaken;
+      p.hurtFlash = 0.15;
+    }
+    // 敵人的目標清單不對外開放，所以隊友承受的傷害用簡化方式算：碰到的投射物，以及貼身的敵人。
+    function takeHits(a, w, dt) {
+      const p = a.player;
+      if (w.hostiles.length < 500) for (const h of w.hostiles) {
+        if (!h || h.dead || !(h.damage > 0) || a.hits.has(h)) continue;
+        if (hypot(h.x - p.x, h.y - p.y) <= (h.radius || 6) + (p.radius || 12)) { a.hits.add(h); hurt(a, h.damage, h.effect?.type && { cold: "cold", fire: "fire", ltng: "lightning", pois: "poison" }[h.effect.type]); }
+      }
+      a.hurtAt += dt;
+      if (a.hurtAt < 0.5) return;
+      let n = 0;
+      for (const e of w.enemies) {
+        if (n >= 3) break;
+        if (!e || e.dead || e.rank === "breakable" || hypot(e.x - p.x, e.y - p.y) > (e.radius || 12) + 34) continue;
+        n++; hurt(a, (e.damage || 0) * (e.might || 1) * 0.5 * a.hurtAt, null);
+      }
+      a.hurtAt = 0;
+    }
+    function fall(a) {
+      a.down = 0; a.rest.down = true; a.moving = false; a.goal = null; a.player.life = 0; a.player.action = null; a.F.deathTime = 0;
+      // 記下最後一格死亡動作，復活後原地留下屍體用
+      const s = a.player.sprite;
+      try { own(s, "show", function (...args) { a.shown = args; return Object.getPrototypeOf(s).show.apply(this, args); }); } catch {}
+      party.opts.onDown?.(a.cls);
+    }
+    // 復活後屍體留在原地，最後幾秒淡出；每個隊友最多一具
+    function clearCorpse(a) { const c = a.corpse; a.corpse = null; try { if (c && !c.sprite.destroyed) c.sprite.destroy({ children: true }); } catch {} }
+    function leaveCorpse(a, w) {
+      clearCorpse(a);
+      const s = a.player.sprite;
+      try { delete s.show; } catch {}
+      if (!a.shown) return;
+      try {
+        const body = new s.constructor();
+        body.worn = s.worn; body.show(...a.shown);
+        body.position.set(a.player.x, a.player.y); body.zIndex = a.player.y - CORPSE_UNDER;
+        w.layer.addChild(body); a.corpse = { sprite: body, age: 0 };
+      } catch {}
+      a.shown = null;
+    }
+    function rise(a, w) {
+      const s = nearSpot(w, party.actors.indexOf(a));
+      leaveCorpse(a, w);
+      a.down = null; a.rest.down = false; a.player.x = s.x; a.player.y = s.y; a.player.life = a.player.maxLife; a.player.action = null; a.F.deathTime = null;
+      party.opts.onRise?.(a.cls);
+    }
+    function regroup(w) {
+      party.actors.forEach((a, i) => {
+        const s = nearSpot(w, i), p = a.player;
+        clearCorpse(a); p.x = s.x; p.y = s.y; p.action = null; a.goal = a.target = null; a.aiAt = 0; a.hits = new WeakSet();
+        if (a.down === null) p.life = p.maxLife;
+        const s0 = p.sprite; if (s0 && !s0.destroyed && !s0.parent) w.layer?.addChild?.(s0);
+        const m = a.W.merc?.player; if (m) { m.x = s.x + 20; m.y = s.y + 20; }
+      });
+    }
+    function stepParty(g, dt) {
+      const w = g.world;
+      if (!party || party.world !== w || g.camp || g.state === "dead" || !(dt > 0)) return;
+      const t0 = access.now(), step = Object.getPrototypeOf(g).stepWorld;
+      party.steps++;
+      // 換幕、進出農場或崔斯特姆時場景物件沿用同一個：全員跟到主角身邊，丟掉上一張地圖的目標
+      const place = [w.act, !!w.farm, !!w.tristram, g.difficulty].join();
+      if (party.place !== place) { if (party.place !== undefined) regroup(w); party.place = place; }
+      for (const a of party.actors) {
+        const p = a.player;
+        p.animTime = (p.animTime || 0) + dt; p.hurtFlash = Math.max(0, (p.hurtFlash || 0) - dt);
+        if (a.corpse) { a.corpse.age += dt; if (a.corpse.sprite.destroyed || a.corpse.age >= CORPSE_SEC) clearCorpse(a); else a.corpse.sprite.alpha = Math.min(1, (CORPSE_SEC - a.corpse.age) / 5); }
+        if (a.down !== null) {
+          a.down += dt; a.F.deathTime = a.down;
+          if (a.down >= party.opts.reviveSec) { rise(a, w); continue; }
+          if (a.W.merc) { a.F.moving = false; acting = a; try { step.call(a.F, dt, ZERO); } catch {} acting = null; p.life = 0; a.F.deathTime = a.down; }
+          continue;
+        }
+        takeHits(a, w, dt);
+        if (p.life <= 0) { fall(a); continue; }
+        p.life = Math.min(p.maxLife, p.life + ((p.regen || 0) + p.maxLife * 0.01) * dt);
+        a.aiAt -= dt;
+        if (a.aiAt <= 0) { a.aiAt = 0.16 + Math.random() * 0.08; think(a, w); }
+        walk(a, w, dt);
+        a.owed += dt;
+        if (party.steps % party.every !== party.actors.indexOf(a) % party.every) continue; // 負擔過重時合併步長，冷卻時間不會少算
+        const d = a.owed; a.owed = 0; a.F.moving = a.moving;
+        // 滿級隊友直接打死的怪不會掉經驗球：主角還沒滿級時補給主角（隊友由既有的分享一起拿到）
+        const owed = a.F.level >= MAX_LEVEL && (g.level || 0) < MAX_LEVEL ? (party.watch || []).filter((e) => !e.dead) : null;
+        acting = a;
+        try { step.call(a.F, d, ZERO); } catch (e) { if (!a.failed) { a.failed = String(e?.stack || e).slice(0, 300); emit("error", `隊友 ${a.cls} 更新失敗：${e?.message || e}`); } }
+        acting = null;
+        p.life = Math.min(p.life, p.maxLife);
+        if (owed) { let xp = 0; for (const e of owed) xp += killXp(e); if (xp > 0) try { g.gainXp(xp * tierXp(w)); } catch {} }
+      }
+      if (party) shareKills(g, w);
+      party.ms += (access.now()) - t0;
+      if (party.steps % 120 === 0) {
+        party.avg = party.ms / 120; party.ms = 0;
+        if (party.avg > STEP_BUDGET_MS) party.every = Math.min(4, party.every + 1); else if (party.avg < STEP_BUDGET_MS / 3) party.every = Math.max(1, party.every - 1);
+      }
+      party.saveAt += dt;
+      if (party.saveAt >= 60) { party.saveAt = 0; commit(); }
+    }
+    function drawParty(g) {
+      if (!party || party.world !== g.world) return;
+      for (const a of party.actors) {
+        const p = a.player, s = p.sprite;
+        if (!s || s.destroyed) continue;
+        s.position.set(p.x, p.y); s.zIndex = a.down === null ? p.y : p.y - CORPSE_UNDER; s.tint = p.hurtFlash > 0 && a.down === null ? 16736352 : 16777215;
+        a.F.moving = a.moving;
+        try { a.F.animateHero(p); } catch {}
+        if (a.label && !a.label.destroyed) { a.label.position.set(p.x, p.y - (a.down === null ? 96 : 44)); a.label.visible = true; a.label.alpha = a.down === null ? 1 : 0.45; }
+      }
+      paintFaces();
+      paintTalk(g, party.actors.map((a) => ({ who: a, x: a.player.x, y: a.player.y - 104 })));
+    }
+
+    // ── 經驗與升級 ──
+    function levelUps(a) {
+      const n = native, F = a.F, b = F.build, p = a.player;
+      for (let i = 0; i < 60 && F.pendingLevelUps > 0; i++) {
+        F.pendingLevelUps--;
+        const cards = n.levelCards(b, a.W, undefined, n.weaponOf(p));
+        if (!cards?.length || n.onlyPoints(cards)) n.bankPoints(b); else n.takeCard(b, a.W, cards[chooseCard(cards, b, party.opts.skills)]);
+        try { n.placePoints(b, p); } catch {}
+      }
+      try { F.keepClassArt(); } catch {}
+    }
+    function shareXp(g, amount) {
+      if (!party || party.world !== g.world || !(amount > 0) || !(party.opts.xpShare > 0)) return;
+      const gain = Object.getPrototypeOf(g).gainXp;
+      for (const a of party.actors) {
+        if (a.down !== null || a.F.level >= MAX_LEVEL) continue;
+        const before = a.F.level;
+        a.gained += amount * party.opts.xpShare;
+        try { gain.call(a.F, amount * party.opts.xpShare); if (a.F.pendingLevelUps > 0) levelUps(a); } catch (e) { if (!a.xpFailed) { a.xpFailed = true; emit("error", `隊友 ${a.cls} 取得經驗失敗：${e?.message || e}`); } }
+        if (a.F.level > before) { a.player.life = a.player.maxLife; a.dirty = true; nameTag(g, a, a.F.level); party.opts.onLevel?.(a.cls, a.F.level); }
+      }
+    }
+    const killXp = (e) => e.dead && e.life <= 0 && !e.summoned && e.rank !== "breakable" && e.xp > 0 ? e.xp : 0;
+    // 遊戲的恐怖層經驗倍率（20261224.1：1＋層數/100），擊殺時就乘進經驗球
+    // 工欲善其事原版不給經驗：隊友和主角都不可因此得到
+    const tierXp = (w) => w.craft ? 0 : 1 + (Number(w.terror?.tier) || 0) / 100;
+    /** 主角滿級時遊戲不會掉經驗球：改看這一步裡新死掉的怪，把牠們的經驗分給隊友。 */
+    function shareKills(g, w) {
+      if (!(party.opts.xpShare > 0) || !Array.isArray(w.enemies)) return;
+      const watch = party.watch ??= [];
+      if ((g.level || 0) >= MAX_LEVEL) {
+        let xp = 0;
+        for (const e of watch) xp += killXp(e);
+        if (xp > 0) shareXp(g, xp * tierXp(w));
+      }
+      watch.length = 0;
+      for (const e of w.enemies) if (e && !e.dead) watch.push(e);
+    }
+    /** 把隊友得到的經驗、等級、技能寫回該職業原本的欄位；裝備、倉庫、進度一律不碰。 */
+    function commit() {
+      const g = getGame(), done = [];
+      if (!party || !g?.save || online() || party.opts.xpShare <= 0 || party.hardcore) return done;
+      for (const a of party.actors) {
+        const mine = { level: a.F.level, xp: a.F.xp };
+        if (a.cls === g.kit?.id || !(a.gained > 0) || !ahead(mine, a.saved)) continue;
+        try {
+          const shot = clone(native.snapshot(a.F.runHost()));
+          const fault = heroFault(shot, a.cls);
+          if (fault) throw new Error(fault);
+          const heroes = g.save.heroes ??= {}, hero = heroes[a.cls] ??= {};
+          let wrote = false;
+          for (const key of ["kept", "run"]) {
+            const old = hero[key];
+            if (!old?.run || ahead(old.run, shot.run)) continue; // 存檔裡的已經比較高就不動
+            hero[key] = { ...old, run: { ...old.run, xp: shot.run.xp, level: shot.run.level, pendingLevelUps: Math.max(0, a.F.pendingLevelUps || 0) }, build: clone(shot.build) };
+            wrote = true;
+          }
+          if (!wrote && a.fresh && !hero.kept && !hero.run) { hero.kept = { ...shot, difficulty: "normal", time: 0, run: { xp: shot.run.xp, level: shot.run.level, pendingLevelUps: 0, pendingChests: [], buildFullAt: null } }; wrote = true; }
+          if (wrote) { a.saved = mine; done.push({ cls: a.cls, level: shot.run.level, xp: shot.run.xp }); }
+        } catch (e) { emit("error", `隊友 ${a.cls} 的經驗沒有寫回：${e?.message || e}`); }
+      }
+      return done;
+    }
+
+    // ── 掛接與生命週期 ──
+    function hook(g) {
+      if (hooks.length) return true;
+      const kit = { wrapMethod: access.wrap, inChain: access.inChain };
+      hooks = [
+        kit.wrapMethod(g, "stepWorld", (original) => function (dt, intent) { const r = original.call(this, dt, intent); try { stepParty(this, dt); } catch (e) { emit("error", "隊伍更新失敗：" + (e?.message || e)); dismiss(); } return r; }),
+        kit.wrapMethod(g, "draw", (original) => function (...args) {
+          // 不論從哪條路離開（傳送門、結算、換場），一離開這一局就收隊並寫回經驗
+          try { if (party && this.world !== party.world) dismiss(); else drawParty(this); } catch {}
+          return original.apply(this, args);
+        }),
+        // 通關與陣亡時遊戲先在這裡存檔、之後才換場：先把隊友的經驗寫回，硬碟上才會有
+        typeof g.bankGold === "function" ? kit.wrapMethod(g, "bankGold", (original) => function (...args) { try { if (party && party.world === this.world) commit(); } catch {} return original.apply(this, args); }) : null,
+        kit.wrapMethod(g, "leaveRun", (original) => function (...args) { if (this.state === "paused") dismiss(); return original.apply(this, args); }),
+        // 記下隊友那一步加進畫面的圖（傭兵、召喚物），中途收隊時才收得掉
+        typeof g.world?.layer?.addChild === "function" ? kit.wrapMethod(g.world.layer, "addChild", (original) => function (...list) {
+          if (acting) { const drawn = acting.drawn; for (const x of list) drawn.add(x); if (drawn.size > 600) for (const x of drawn) if (x.destroyed) drawn.delete(x); }
+          return original.apply(this, list);
+        }) : null,
+      ].filter(Boolean);
+      // 經驗加成（遊戲修改）可能在外面再包一層而拆不掉：同一個遊戲只裝一次，沒有隊伍時直接放行
+      if (!gainHook || gainHook.object !== g || !kit.inChain?.(g.gainXp, gainHook.wrapper)) {
+        gainHook = kit.wrapMethod(g, "gainXp", (original) => function (amount) {
+          const r = original.call(this, amount);
+          if (!((this.level || 0) >= MAX_LEVEL)) shareXp(this, amount); // 滿級時改由擊殺計算（shareKills）
+          return r;
+        });
+      }
+      return true;
+    }
+    function unhook() {
+      for (const h of [...hooks].reverse()) { try { h.restore(); } catch {} } hooks = [];
+      try { if (gainHook?.restore()) gainHook = null; } catch {}
+    }
+    // 只藏起沒有人在管的圖。不可銷毀：怪物身上的特效也可能是隊友那一步加的，正式場景之後還會用到。
+    function hideOrphans(a) {
+      const w = a.w, held = new Set();
+      for (const k of ["projectiles", "rings", "zones", "flashes", "missiles", "hostiles", "pickups", "corpses", "enemies", "remains"]) for (const o of Array.isArray(w[k]) ? w[k] : []) if (o?.sprite) held.add(o.sprite);
+      for (const x of a.drawn) if (!x.destroyed && !held.has(x)) x.visible = false;
+      a.drawn.clear();
+    }
+    function drop(a) {
+      hush(a); clearCorpse(a);
+      try { if (getGame()?.world === a.w) hideOrphans(a); } catch {}
+      try { a.label?.destroy?.(); } catch {}
+      try { if (a.W.merc) a.W.merc.standing = false; } catch {}
+      try { a.player.sprite?.destroy?.({ children: true }); } catch {}
+    }
+    /** 帶隊友進場。members：[{cls,name?,fresh?}]，最多七人（連自己一場八人）。 */
+    async function assemble(members, opts = {}) {
+      if (!alive || online()) return { ok: false, reason: "只能在單機使用" };
+      const ready = await prepare();
+      if (!ready.ok) return ready;
+      dismiss();
+      const g = getGame(), w = g?.world;
+      if (!w || g.camp) return { ok: false, reason: "還沒進入關卡" };
+      const mine = party = { world: w, actors: [], opts: { xpShare: 0, skills: "balanced", reviveSec: REVIVE_SEC, damageTaken: 0.5, merc: true, ...opts }, steps: 0, ms: 0, avg: 0, every: 1, saveAt: 0, hardcore: g.save.mode === "hc" };
+      if (!hook(g)) { party = null; return { ok: false, reason: "遊戲版本不支援" }; }
+      const save = copySave(g), failed = [];
+      for (const m of members.slice(0, MAX_ACTORS)) {
+        if (!m?.cls || m.cls === g.kit?.id || mine.actors.some((a) => a.cls === m.cls)) continue;
+        try {
+          const a = await build(g, w, m.cls, { ...m, merc: mine.opts.merc }, save);
+          if (party !== mine) { if (a) drop(a); return { ok: false, reason: "已離開關卡" }; }
+          if (a) { a.saved = { level: a.startLevel, xp: a.startXp }; mine.actors.push(a); if (a.fresh || a.F.pendingLevelUps > 0) levelUps(a); addFace(g, a); }
+        } catch (e) { failed.push({ cls: m.cls, reason: String(e?.message || e) }); emit("error", `隊友 ${m.cls} 無法出場：${e?.message || e}`); }
+      }
+      return { ok: mine.actors.length > 0, members: mine.actors.map((a) => a.cls), failed };
+    }
+    function dismiss() {
+      const p = party;
+      if (!p) return [];
+      const saved = commit();
+      party = null;
+      for (const a of p.actors) drop(a);
+      dropFaces();
+      unhook();
+      return saved;
+    }
+    const status = () => party ? { steps: party.steps, avgMs: +party.avg.toFixed(3), every: party.every, members: party.actors.map((a) => ({ cls: a.cls, level: a.F.level, xp: a.F.xp, gained: a.gained, life: Math.round(a.player.life), maxLife: Math.round(a.player.maxLife), down: a.down === null ? null : Math.max(0, Math.ceil(party.opts.reviveSec - a.down)), merc: !!a.W.merc?.standing, x: Math.round(a.player.x - party.world.player.x), y: Math.round(a.player.y - party.world.player.y), moving: a.moving, errors: [...a.errors], failed: a.failed || null })) } : null;
+
+    // ── 營地：讓站在營火旁的其他角色走動 ──
+    function startCamp(opts = {}) {
+      const g = getGame();
+      if (!alive || online() || !g?.camp?.heroes?.length || campers?.camp === g.camp) return false;
+      stopCamp();
+      knownClasses(g);
+      const camp = g.camp, view = camp.view, list = [];
+      for (const h of camp.heroes) {
+        const ob = view.obstacles?.find((o) => o && o.x === h.x && o.y === h.y);
+        list.push({ h, home: { x: h.x, y: h.y }, look: h.look, idle: h.idle, fire: h.fire, ob, obHome: ob && { x: ob.x, y: ob.y }, wait: Math.random() * 4, goal: null, walkMode: null });
+      }
+      // 營火離傳送點很遠：一進營地就讓他們散在玩家附近，不必等他們走過來
+      const me = g.world.player, taken = [];
+      for (const c of list) {
+        for (let n = 0; n < 40; n++) {
+          const a = Math.random() * Math.PI * 2, d = 150 + Math.random() * 270, x = me.x + Math.cos(a) * d, y = me.y + Math.sin(a) * d * 0.55;
+          if ((view.canWalk && !view.canWalk(x, y)) || taken.some((t) => hypot(t.x - x, t.y - y) < 70)) continue;
+          taken.push({ x, y }); placeCamper(c, x, y); c.h.fire = { x: me.x, y: me.y };
+          if (c.ob) { c.ob.x = -1e7; c.ob.y = -1e7; }
+          break;
+        }
+      }
+      campers = { camp, list, mercs: [], hook: access.wrap(g, "updateCamp", (original) => function (dt) { const r = original.call(this, dt); try { stepCamp(this, dt); } catch (e) { emit("error", "營地角色更新失敗：" + (e?.message || e)); stopCamp(); } return r; }) };
+      if (!campers.hook) { campers = null; return false; }
+      prepare().then(async (r) => {
+        if (!r.ok || campers?.camp !== camp) return;
+        if (opts.mercs !== false) {
+          const save = copySave(g);
+          for (const [cls, ref] of [[g.kit?.id, g.world.player], ...list.map((c) => [c.h.cls, c.h])]) { try { const m = campMerc(g, save, cls, ref); if (m) campers.mercs.push(m); } catch (e) { emit("error", `營地傭兵無法出場（${cls}）：${e?.message || e}`); } }
+        }
+        if (!native.idleLook) return;
+        for (const c of list) {
+          if (campers?.camp !== camp) return;
+          const kit = native.kitOf(c.h.cls), mode = kit?.modes?.run;
+          if (!mode) continue;
+          // 只載入走路這一組動作，不載整套外觀
+          const look = await native.idleLook({ ...kit, modes: { ...kit.modes, idle: mode } }, g.equippedOf(c.h.cls)).catch(() => null);
+          if (look?.anims?.[mode] && campers?.camp === camp && !c.h.view.destroyed) { c.h.look = { ...c.look, anims: { ...c.look.anims, [mode]: look.anims[mode] } }; c.walkMode = mode; c.stride = look.stride; }
+        }
+      });
+      return true;
+    }
+    // 營地裡的傭兵：替每個角色（含玩家自己）建一個只跑傭兵步驟的分身，讓傭兵照原版的方式跟著走
+    function campMerc(g, save, cls, ref) {
+      const rec = save.mercs?.[cls], hired = rec?.active && rec.hired?.[rec.active];
+      if (!hired || hired.dead) return null;
+      const w = g.world, F = Object.create(g), W = Object.create(w), level = native.heroOf(save, cls)?.run?.level || 1;
+      const p = { cls, level, x: ref.x, y: ref.y, facingX: 0, facingY: 1, steerX: 0, steerY: 1, stillFor: 0, radius: 12, life: 1, maxLife: 1, speed: 150, damageTaken: 1, regen: 0 };
+      own(F, "save", save); own(F, "world", W); own(F, "hud", quietHud); own(F, "hero", { kit: native.kitOf(cls), build: { skills: [], passives: {}, attributes: {} }, xp: 0, level, pendingLevelUps: 0, pendingChests: [], slotPicks: [], walkTarget: null });
+      own(F, "keepVitality", () => {}); own(F, "heroMana", () => ({ maxMana: 0 })); own(F, "manaShown", { fuel: {} });
+      own(F, "frameGuard", { run: (label, fn) => label === "merc" ? fn() : undefined, fail() {} });
+      Object.defineProperty(W, "time", { get: () => w.time, set() {}, configurable: true });
+      for (const k of ["events", "enemies", "projectiles", "rings", "zones", "flashes", "missiles", "corpses", "hostiles", "pickups"]) own(W, k, []);
+      own(W, "player", p); own(W, "merc", null); own(W, "training", true); own(W, "mana", undefined); own(W, "meter", undefined);
+      // 記下傭兵自己加進畫面的圖，停用時才清得乾淨
+      const sprites = new Set(), layer = w.layer;
+      own(W, "layer", new Proxy(layer, { get(t, k) { if (k === "addChild") return (...c) => { for (const x of c) sprites.add(x); return t.addChild(...c); }; const v = Reflect.get(t, k, t); return typeof v === "function" ? v.bind(t) : v; }, set: (t, k, v) => Reflect.set(t, k, v, t) }));
+      F.bringMerc();
+      return { F, W, p, ref, sprites, layer };
+    }
+    function stepCampMercs(g, dt) {
+      const step = Object.getPrototypeOf(g).stepWorld;
+      for (const m of campers.mercs) {
+        if (m.bad) continue;
+        const dx = m.ref.x - m.p.x, dy = m.ref.y - m.p.y, d = hypot(dx, dy);
+        if (d > 0.05) { m.p.facingX = m.p.steerX = dx / d; m.p.facingY = m.p.steerY = dy / d; }
+        m.p.x = m.ref.x; m.p.y = m.ref.y;
+        try { step.call(m.F, dt, ZERO); } catch (e) { m.bad = true; emit("error", "營地傭兵無法顯示：" + (e?.message || e)); }
+      }
+    }
+    function placeCamper(c, x, y) {
+      const h = c.h, n = h.labels?.length || 0;
+      h.x = x; h.y = y; h.view.position.set(x, y); h.view.zIndex = y;
+      h.labels?.forEach?.((l, i) => l.position.set(x, y - 80 - (n - 1 - i) * 16));
+    }
+    function campSpots(camp) {
+      const v = camp.view, out = [];
+      for (const s of [v.stash, v.waypoint, ...(v.npcs || [])]) if (finite(s?.x) && finite(s?.y)) out.push({ x: s.x, y: s.y });
+      return out;
+    }
+    function stepCamp(g, dt) {
+      const camp = g.camp;
+      if (!campers || camp !== campers.camp || g.swapping) { if (campers && camp !== campers.camp) stopCamp(); return; }
+      const spots = campSpots(camp), view = camp.view, me = g.world.player;
+      stepCampMercs(g, dt);
+      paintTalk(g, campers.list.map((c) => ({ who: c, x: c.h.x, y: c.h.y - 84 })));
+      for (const c of campers.list) {
+        const h = c.h;
+        if (h.view.destroyed) continue;
+        if (!c.walkMode) continue;
+        if (!c.goal) {
+          c.wait -= dt;
+          if (c.wait > 0) continue;
+          // 一半的時間在玩家看得到的附近活動，其他時候去倉庫、傳送點、商人或營火旁
+          const r = Math.random(), near = r < 0.5, base = near ? { x: me.x, y: me.y } : r < 0.85 && spots.length ? spots[Math.floor(Math.random() * spots.length)] : c.home;
+          const a = Math.random() * Math.PI * 2, d = near ? 110 + Math.random() * 190 : 55 + Math.random() * 60, x = base.x + Math.cos(a) * d, y = base.y + Math.sin(a) * d * 0.7;
+          if (!view.canWalk || view.canWalk(x, y)) { c.goal = { x, y, base }; c.stuck = 0; } else c.wait = 0.5;
+          continue;
+        }
+        const dx = c.goal.x - h.x, dy = c.goal.y - h.y, d = hypot(dx, dy), len = Math.min(d, 120 * dt);
+        let next = d > 0.01 ? { x: h.x + dx / d * len, y: h.y + dy / d * len } : { x: h.x, y: h.y };
+        if (d > 0.01 && native?.campStep) next = native.campStep(view.grid, h.x, h.y, dx / d * len, dy / d * len, view.obstacles.filter((o) => !campers.list.some((x) => x.ob === o)));
+        const moved = hypot(next.x - h.x, next.y - h.y);
+        c.stuck = moved < len * 0.3 ? c.stuck + dt : 0;
+        if (d < 4 || c.stuck > 0.6) { h.idle = c.idle; h.fire = { x: c.goal.base.x, y: c.goal.base.y }; c.goal = null; c.wait = 4 + Math.random() * 14; continue; }
+        placeCamper(c, next.x, next.y);
+        if (c.ob) { c.ob.x = -1e7; c.ob.y = -1e7; } // 走動時不擋玩家的路
+        h.idle = c.walkMode; h.fire = { x: h.x + dx, y: h.y + dy };
+      }
+    }
+    function stopCamp() {
+      const c = campers;
+      campers = null;
+      if (!c) return;
+      try { c.hook?.restore?.(); } catch {}
+      for (const m of c.mercs) { // 傭兵的圖由分身場景持有；離開營地時遊戲會清掉整個圖層，這裡處理中途停用
+        try { for (const x of m.sprites) if (!x.destroyed) x.destroy(); } catch {}
+      }
+      for (const x of c.list) {
+        hush(x);
+        if (x.h.view.destroyed) continue;
+        x.h.look = x.look; x.h.idle = x.idle; x.h.fire = x.fire; x.h.x = x.home.x; x.h.y = x.home.y;
+        try { x.h.view.position.set(x.home.x, x.home.y); x.h.view.zIndex = x.home.y; const n = x.h.labels?.length || 0; x.h.labels?.forEach?.((l, i) => l.position.set(x.home.x, x.home.y - 80 - (n - 1 - i) * 16)); } catch {}
+        if (x.ob) { x.ob.x = x.obHome.x; x.ob.y = x.obHome.y; }
+      }
+    }
+    function destroy() { alive = false; stopCamp(); dismiss(); unhook(); }
+    const api = { prepare, roster, assemble, dismiss, commit, status, say, startCamp, stopCamp, destroy };
+    return api;
+  }
+  return { createActors, resolveNative, chooseCard, heroFault, ahead };
+})();

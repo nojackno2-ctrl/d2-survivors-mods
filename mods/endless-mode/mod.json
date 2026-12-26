@@ -2,7 +2,7 @@
   "schema": 1,
   "specVersion": "0.2.0",
   "id": "community.endless-mode",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "authors": [
     "Community"
   ],
@@ -18,7 +18,7 @@
       "每 5 波出現一隻頭目，並發一次金幣獎勵，波次越高給越多。",
       "陣亡或自己離開就結算，記錄最高波次、存活時間和擊殺數。",
       "自動戰鬥選「無盡模式（mod）」會自己拉開距離繞場、優先打頭目；可設定打到第幾波回營，或藥水用完就回營補給。",
-      "中途離開和原版一樣：這一局的經驗不保留，撿到的裝備和金幣會留下。關掉 mod 後可以用同一份存檔玩原版。",
+      "這一局得到的經驗、等級、裝備和金幣都會存檔，中途離開或陣亡也留下。關掉 mod 後可以用同一份存檔玩原版。",
       "專家角色陣亡會真的死亡，所以專家模式預設不開放，可在設定中自行打開。"
     ],
     "en": [
@@ -27,7 +27,7 @@
       "A boss appears every 5 waves along with a gold reward that grows with the wave.",
       "The run is scored when you die or leave: best wave, time survived and kills.",
       "Auto battle has its own \"Endless Mode (mod)\" option that kites and focuses bosses. You can set a wave to return at, or return when potions run out.",
-      "Leaving works like the base game: experience from the run is not kept, but items and gold you picked up are. Turn the mod off and keep playing the same save.",
+      "Experience, levels, items and gold you earn are saved, even if you leave early or die. Turn the mod off and keep playing the same save.",
       "Death is permanent for hardcore characters, so hardcore is off by default. You can allow it in the settings."
     ]
   },

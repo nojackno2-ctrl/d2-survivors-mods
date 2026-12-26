@@ -2,15 +2,22 @@
   "schema": 1,
   "specVersion": "0.2.0",
   "id": "community.daily-quests",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "authors": [
     "Community"
   ],
   "stage": "script",
+  "kind": "feature",
   "save": "shared",
   "entry": "main.js",
-  "names": { "zh-TW": "每日任務", "en": "Daily Quests" },
-  "descriptions": { "zh-TW": "每天三個小任務，打任何關卡都會累積，完成發金幣。", "en": "Three small quests a day. Progress counts in every stage and pays gold." },
+  "names": {
+    "zh-TW": "每日任務",
+    "en": "Daily Quests"
+  },
+  "descriptions": {
+    "zh-TW": "每天三個小任務，打任何關卡都會累積，完成發金幣。",
+    "en": "Three small quests a day. Progress counts in every stage and pays gold."
+  },
   "guide": {
     "zh-TW": [
       "每天會有 3 個任務，例如擊殺怪物、擊敗頭目、收集金幣、通關或存活一段時間。",
@@ -30,7 +37,9 @@
   "game": {
     "minBuild": "20261224.1",
     "maxBuild": "20261224.1",
-    "testedBuilds": ["20261224.1"]
+    "testedBuilds": [
+      "20261224.1"
+    ]
   },
   "declares": {
     "writes": [],
@@ -56,7 +65,10 @@
       "default": 3,
       "min": 1,
       "max": 5,
-      "names": { "zh-TW": "每天任務數量", "en": "Quests per day" }
+      "names": {
+        "zh-TW": "每天任務數量",
+        "en": "Quests per day"
+      }
     },
     {
       "key": "bonusGold",
@@ -64,13 +76,19 @@
       "default": 80000,
       "min": 0,
       "max": 2000000,
-      "names": { "zh-TW": "全部完成的額外金幣", "en": "Bonus gold for finishing all" }
+      "names": {
+        "zh-TW": "全部完成的額外金幣",
+        "en": "Bonus gold for finishing all"
+      }
     },
     {
       "key": "showBanner",
       "type": "boolean",
       "default": true,
-      "names": { "zh-TW": "顯示任務進度", "en": "Show quest progress" }
+      "names": {
+        "zh-TW": "顯示任務進度",
+        "en": "Show quest progress"
+      }
     },
     {
       "key": "seedSalt",
