@@ -32,7 +32,7 @@ const mods = fs.readdirSync(MODS).filter((d) => fs.existsSync(path.join(MODS, d,
   fs.writeFileSync(path.join(OUT, file), data);
   return {
     id: manifest.id, version: manifest.version, names: manifest.names, descriptions: manifest.descriptions, guide: manifest.guide,
-    save: manifest.save || "isolated", hooks: manifest.declares?.hooks || [], autoModes: manifest.autoModes || [], waypoint: manifest.waypoint || [],
+    save: manifest.save || "isolated", hooks: manifest.declares?.hooks || [], ...(manifest.autoModes?.length && { autoModes: manifest.autoModes }), ...(manifest.waypoint?.length && { waypoint: manifest.waypoint }),
     conflictsWith: manifest.conflictsWith || [], game: manifest.game, minToolkit: MIN_TOOLKIT,
     file, sha256: crypto.createHash("sha256").update(data).digest("hex"), size: data.length,
   };

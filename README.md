@@ -58,8 +58,9 @@
 - 隊友不會換裝備。想調整裝備或技能，請切換到那個角色自己改。
 - 一般模式：隊友得到一半經驗。代練模式：隊友得到全部經驗，還沒練過的職業也能從 1 級加入。
 - 隊友升級會自動選技能，可選「均衡」或「專精主力技能」。經驗、等級和技能會存回該角色，關掉 mod 也保留。
-- 隊友越多，怪物血量越高，可在設定調整。
-- 在營地時，其他角色會到處走動，站在倉庫或傳送點旁，偶爾聊天。點他們一樣可以切換角色。
+- 怪物會像《暗黑破壞神 2》多人遊戲一樣變強：每多一名隊友，血量多 50%，傷害多約 6%。八人時血量是單人的 4.5 倍，可在設定調整。
+- 隊友三不五時會說話：遇到頭目、升級、受傷或倒地時會有反應，在營地也會互相聊天。可以調整頻率或關閉。
+- 在營地時，其他角色和他們的傭兵會在你附近走動，也會站在倉庫或傳送點旁。點他們一樣可以切換角色。
 - 主線與恐怖層進度不會改變，你自己這一局的經驗不保留，撿到的裝備和金幣會留下。
 
 ### 每日任務
@@ -142,8 +143,9 @@ Turns the other classes in your save into teammates who fight and level up with 
 - Teammates never change gear. To adjust gear or skills, switch to that character yourself.
 - Normal mode gives teammates half the experience. Training mode gives them all of it and lets new classes join from level 1.
 - Teammates choose skills automatically when they level up. Experience, levels and skills are saved to that character and stay when the mod is off.
-- More teammates means tougher monsters. You can change this in the settings.
-- In camp your other characters wander around, stop by the stash or waypoint and sometimes chat. Click one to switch to it as usual.
+- Monsters scale like Diablo II multiplayer: 50% more life and about 6% more damage per teammate, so a full party of eight faces 4.5 times the life. You can change this in the settings.
+- Teammates talk now and then. They react to bosses, level-ups, injuries and falls, and chat with each other in camp. You can change how often or turn it off.
+- In camp your other characters and their mercenaries wander around near you and stop by the stash or waypoint. Click one to switch to it as usual.
 - Campaign and Terror progress never change. Your own experience from the run is not kept, but items and gold are.
 
 ### Daily Quests
