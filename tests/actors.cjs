@@ -164,6 +164,7 @@ function makeStubLoad({ onSnapshot } = {}) {
           kitOf: (cls) => ({ id: cls, name: cls, setUp() {}, modes: { run: "RN" } }),
           newBuild: () => ({ level: 1, skills: [], passives: {}, history: [], attributes: {} }),
           heroOf: (save, cls) => { seenSaves.push(save); return save.heroes?.[cls]?.kept || save.heroes?.[cls]?.run || null; },
+          applyRanks: (save, build) => { (globalThis.__ranks ||= []).push([save.ranks ?? null, !!build.skills?.length]); },
           loadBuild: (dst, src) => Object.assign(dst, JSON.parse(JSON.stringify(src))),
           replayHistory: () => {},
           gearTotals: () => ({}),
@@ -195,11 +196,11 @@ function makeStubLoad({ onSnapshot } = {}) {
 }
 
 const FAKE_NATIVE_SRC = `
-import{kitOf,newBuild,heroOf,loadBuild,replayHistory,gearTotals,activeGear,classSheets,wornLook,plainLook,levelCards,weaponOf,onlyPoints,bankPoints,placePoints,takeCard,snapshot,label,keepLooks,idleLook}from"./native-test.js";
+import{kitOf,newBuild,heroOf,applyRanks,loadBuild,replayHistory,gearTotals,activeGear,classSheets,wornLook,plainLook,levelCards,weaponOf,onlyPoints,bankPoints,placePoints,takeCard,snapshot,label,keepLooks,idleLook}from"./native-test.js";
 class Dummy{
 async swapHero(e){let t=this.camp,n=kitOf(e)}
 a(){this.build=newBuild(this.kit,\`normal\`)}
-b(){let o=heroOf(this.save,this.kit.id);if(o)try{x(this.save,this.build),loadBuild(this.build,o.build),replayHistory(a,o.build.history,gearTotals(this.gearOn,this.charmsOn))}}
+b(){let o=heroOf(this.save,this.kit.id);if(o)try{applyRanks(this.save,this.build),loadBuild(this.build,o.build),replayHistory(a,o.build.history,gearTotals(this.gearOn,this.charmsOn))}}
 c(){this.gearOn=activeGear(this.equippedOf(this.kit.id))}
 d(){Promise.all([classSheets(e),wornLook(e,this.equippedOf(e.id)),this.classArt.start(e)])}
 e(){this.heroLook=c??plainLook(Object.keys(x))}
@@ -222,10 +223,10 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     const stub = makeStubLoad();
     const res = await actorsLib.resolveNative(source, `https://example.test/assets/${file}`, stub.load);
     assert.deepEqual(res.missing, [], `真實遊戲檔缺少函式：${res.missing.join(", ")}`);
-    for (const k of ["kitOf", "newBuild", "heroOf", "loadBuild", "replayHistory", "gearTotals", "activeGear", "classSheets", "wornLook", "plainLook", "levelCards", "weaponOf", "onlyPoints", "bankPoints", "placePoints", "takeCard", "snapshot", "label", "idleLook", "campStep"]) {
+    for (const k of ["kitOf", "newBuild", "heroOf", "applyRanks", "loadBuild", "replayHistory", "gearTotals", "activeGear", "classSheets", "wornLook", "plainLook", "levelCards", "weaponOf", "onlyPoints", "bankPoints", "placePoints", "takeCard", "snapshot", "label", "idleLook", "campStep"]) {
       assert.equal(typeof res.native[k], "function", `應解析出函式 ${k}`);
     }
-    console.log("✔ resolveNative 對真實遊戲檔找齊全部 20 個函式");
+    console.log("✔ resolveNative 對真實遊戲檔找齊全部 21 個函式");
   }
 
   // 2. chooseCard 規則
@@ -439,6 +440,30 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     actors.stopCamp(); assert.deepEqual(sheets(), ["barbarian/camp", "druid/camp"], "停止走動後只留遊戲自己的");
     actors.destroy();
     console.log("✔ 隊友與營地角色的外觀都登記成使用中，用完放開");
+  }
+
+  // 4c. 輸出要和本人一樣：飛行物與延遲命中用自己的清單、記得是誰放的；恰西屬性先套用、以真正的模式算數值；裝備技能要載入素材
+  {
+    const { g, root, proto } = makeGame({ mode: "sc" }), stub = makeStubLoad(), seen = []; let made = null, borrowed = 0, steps = [];
+    Object.assign(g.world, { projectiles: [], rings: [], zones: [], flashes: [], missiles: [], timers: [], corpses: [], pickups: [] }); g.save.ranks = { strength: 3 };
+    const make = proto.makePlayer; proto.makePlayer = function (...x) { made = this.save.mode; return make.apply(this, x); }; proto.refreshGear = () => seen.push("refresh"); proto.borrowGearArt = () => borrowed++;
+    globalThis.__ranks = [];
+    const LABELS = ["skills", "attack", "projectiles", "timers", "merc", "enemies", "pickups"];
+    proto.stepWorld = function (dt) { if (this === g) return; const ran = LABELS.filter((l) => this.frameGuard.run(l, () => { if (l === "merc") steps.merc = { x: this.world.player.x, y: this.world.player.y }; return true; })); steps.push({ dt, ran, w: this.world }); };
+    const a = actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: stub.load });
+    assert.equal((await a.assemble([{ cls: "paladin" }], {})).ok, true);
+    assert.equal(made, "sc", "算數值時要用真正的模式，專家模式不套用恰西升級"); assert.notEqual(stub.seenSaves.at(-1).mode, "sc", "算完要換回相反的模式，才不會被寫成正式存檔");
+    assert.deepEqual(globalThis.__ranks.at(-1), [{ strength: 3 }, false], "恰西屬性要在還原技能之前套用"); assert.deepEqual(seen, ["refresh"]); assert.ok(borrowed >= 1, "裝備與傭兵觸發的技能要載入素材");
+    g.stepWorld(0.016); const s = steps.at(-1), W = s.w;
+    assert.deepEqual(s.ran, ["skills", "attack", "projectiles", "timers", "merc"], "飛行物與延遲命中由隊友自己結算；怪物與撿東西不可重複執行");
+    for (const k of ["projectiles", "rings", "zones", "flashes", "missiles", "timers"]) assert.notEqual(W[k], g.world[k], k + " 不可和主角共用"); assert.equal(W.corpses, g.world.corpses); assert.equal(W.acting, W.player, "要記得是誰放的");
+    // 傭兵：隊友附近有怪就上前打離傭兵最近的；那一步結束後隊友位置要還原
+    W.merc.player = { x: W.player.x + 10, y: W.player.y }; const foe = { x: W.player.x + 220, y: W.player.y, life: 9, radius: 12, dead: false, rank: "normal" }; g.world.enemies.push(foe); g.world.time += 1; g.stepWorld(0.016);
+    assert.ok(Math.hypot(steps.merc.x - foe.x, steps.merc.y - foe.y) < 60, "近戰傭兵要能打到怪：" + JSON.stringify(steps.merc)); assert.ok(Math.hypot(W.player.x - foe.x, W.player.y - foe.y) > 100, "隊友自己的位置不可被改掉");
+    foe.dead = true; g.world.time += 1; g.stepWorld(0.016); assert.ok(Math.hypot(steps.merc.x - W.player.x, steps.merc.y - W.player.y) < 1, "沒有怪就跟著隊友");
+    // 換地圖與收隊：飛在半空的東西要收掉
+    const fly = { sprite: { visible: true, destroyed: false }, dead: false }; W.projectiles.push(fly); g.world.act = 1; g.stepWorld(0.016); assert.equal(fly.dead, true); assert.equal(fly.sprite.visible, false); assert.equal(W.projectiles.length, 0);
+    a.destroy(); console.log("✔ 隊友輸出和本人一致的條件、傭兵上前作戰與換地圖清理通過");
   }
 
   // 4b. 營地找路：繞過牆、走不到就回 null、不穿牆角、時間有上限

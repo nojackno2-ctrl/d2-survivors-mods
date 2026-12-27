@@ -53,7 +53,7 @@
 存檔裡的其他職業變成隊友，不論打什麼模式都一起出戰。
 
 - 打開後，任務、恐怖層、圍城、工欲善其事和其他玩法都會帶隊友，進度照原版計算。按遊戲下方小面板的「隊伍」按鈕打開隊伍畫面，按一下就邀請或讓隊友離開。最多七名，連你一場八人；沒選過就隨機帶三名。
-- 隊友是你存檔裡的其他職業，用他們自己的裝備和技能戰鬥，也會帶自己的傭兵。
+- 隊友是你存檔裡的其他職業，用他們自己的裝備、技能和恰西升級戰鬥，輸出和你親自操作時相同。他們的傭兵也會上前作戰，光環照樣有效。
 - 隊友會自己走位、找目標和閃避，但不會離你太遠。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。
 - 隊友不會換裝備。想調整裝備或技能，請切換到那個角色自己改。
 - 代練模式：用你主要在玩的職業帶小隻快速練等。隊友得到全部經驗，還沒練過的職業也能從 1 級加入。一般模式則得到一半經驗。
@@ -146,7 +146,7 @@ Ten bosses at once, wave after wave, each stronger than the last.
 Your other characters join you as teammates in every mode.
 
 - When on, teammates join quests, Terror tiers, sieges, crafting runs and other modes, with normal progress. Click the game's Party button to invite up to seven; the default is three random ones.
-- Teammates are the other classes in your save. They fight with their own gear and skills and bring their own mercenaries.
+- Teammates are the other classes in your save. With their own gear, skills and Charsi upgrades, they hit as hard as when you play them. Their mercenaries fight too, and auras work.
 - They move, aim and dodge on their own but stay near you. Portraits at the top left show life and level. A fallen teammate returns after 30 seconds with no penalty.
 - Teammates never change gear. To adjust gear or skills, switch to that character yourself.
 - Training mode lets your main character level others fast: teammates earn full experience, and new classes can join from level 1. Normal mode gives them half.

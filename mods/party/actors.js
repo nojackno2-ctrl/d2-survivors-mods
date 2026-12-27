@@ -6,9 +6,12 @@
 const actorsLib = (() => {
   "use strict";
 
-  const REVIVE_SEC = 30, MAX_ACTORS = 7, STEP_BUDGET_MS = 2.5, MAX_LEVEL = 99;
+  const REVIVE_SEC = 30, MAX_ACTORS = 7, STEP_BUDGET_MS = 4, MAX_LEVEL = 99;
   const STAGE_EVENTS = new Set(["actCleared", "cloneSlain", "primeSlain"]);
   const CORPSE_SEC = 40, CORPSE_UNDER = 30; // 屍體留多久（秒）、畫在活人下面
+  // 隊友自己放出去的東西：各自一份、在自己的場景結算。放進主角的清單的話，延遲命中與飛行物會用主角的身分結算，
+  // 技能變體、碎骨打擊等加成全部消失（近戰職業輸出只剩幾成），傷害還會算進主角的傷害統計（2026-12-27 實測）
+  const FLYING = ["projectiles", "rings", "zones", "flashes", "missiles", "timers"];
   const CLASSES = ["amazon", "sorceress", "necromancer", "paladin", "barbarian", "druid", "assassin", "warlock"];
   const MELEE = new Set(["barbarian", "paladin", "assassin", "druid"]);
   const ZERO = Object.freeze({ x: 0, y: 0 });
@@ -23,7 +26,7 @@ const actorsLib = (() => {
   const PATTERNS = [
     [/async swapHero\(e\)\{let t=this\.camp,n=([\w$]+)\(e\)/, ["kitOf"]],
     [/this\.build=([\w$]+)\(this\.kit,`normal`\)/, ["newBuild"]],
-    [/let o=([\w$]+)\(this\.save,this\.kit\.id\);if\(o\)try\{[\w$]+\(this\.save,this\.build\),([\w$]+)\(this\.build,o\.build\),([\w$]+)\(a,o\.build\.history,([\w$]+)\(this\.gearOn,this\.charmsOn\)\)/, ["heroOf", "loadBuild", "replayHistory", "gearTotals"]],
+    [/let o=([\w$]+)\(this\.save,this\.kit\.id\);if\(o\)try\{([\w$]+)\(this\.save,this\.build\),([\w$]+)\(this\.build,o\.build\),([\w$]+)\(a,o\.build\.history,([\w$]+)\(this\.gearOn,this\.charmsOn\)\)/, ["heroOf", "applyRanks", "loadBuild", "replayHistory", "gearTotals"]],
     [/this\.gearOn=([\w$]+)\(this\.equippedOf\(this\.kit\.id\)/, ["activeGear"]],
     [/Promise\.all\(\[([\w$]+)\(e\),([\w$]+)\(e,this\.equippedOf\(e\.id\)\),this\.classArt\.start\(/, ["classSheets", "wornLook"]],
     [/this\.heroLook=c\?\?([\w$]+)\(Object\.keys\(/, ["plainLook"]],
@@ -181,37 +184,49 @@ const actorsLib = (() => {
       const events = [];
       Object.defineProperty(events, "push", { value(...list) { for (const e of list) { if (STAGE_EVENTS.has(e?.type)) w.events.push(e); else Array.prototype.push.call(this, e); } return this.length; } });
       for (const [k, v] of Object.entries({ events, training: true, merc: null, mana: undefined, held: [], heldPassives: {}, gearHeld: [], synergy: 1, source: null, element: null, ally: true, acting: null, meter: undefined, dealt: { elements: {}, curse: {}, aura: {} }, clone: undefined, carry: () => false, loot: (item) => w.loot?.(item) })) own(W, k, v); // 掉落物照主角的撿拾篩選標記；隊友自己不撿
+      for (const k of FLYING) own(W, k, []);
       // 隊友打死的怪照樣算任務進度，但「頭目傷害的技能占比」「沒被頭目打到」只看主角，否則那幾個任務會永遠過不了
       let quests = null, questsOf = null;
       Object.defineProperty(W, "quests", { get() {
         if (w.quests !== questsOf) { questsOf = w.quests; quests = questsOf ? Object.create(questsOf, { bossDealt: { value() {} }, bossHit: { value() {} } }) : questsOf; }
         return quests;
       }, set() {}, configurable: true });
-      const allow = new Set(["passives", "mana", "skills", "attack", "cast art", cls + " upkeep", "gear skills"]);
+      const allow = new Set(["passives", "mana", "skills", "attack", "cast art", cls + " upkeep", "gear skills", ...FLYING]);
       if (opts.merc !== false) { allow.add("merc"); allow.add("merc gear skills"); }
       const errors = new Map(), rest = { down: false };
       own(F, "frameGuard", { run(label, fn) {
         // 血鴉的獎勵要趁屍體還在時判定；隊友這一步結束就會清掉屍體，所以在這裡請正式的遊戲判定
         if (label === "blood raven") { try { g.noteRaven?.(); } catch {} return undefined; }
-        if (!allow.has(label) || (rest.down && !label.startsWith("merc"))) return undefined; // 倒地時只剩傭兵會動
+        if (!allow.has(label) || (rest.down && !label.startsWith("merc") && !FLYING.includes(label))) return undefined; // 倒地時只剩傭兵和已經放出去的東西會動
+        if (rest.only && FLYING.includes(label) !== (rest.only === "fly")) return undefined; // 合併步數時分兩段跑
+        const at = label === "merc" && self ? mercSpot(self) : null, x = player?.x, y = player?.y;
+        if (at) { player.x = at.x; player.y = at.y; }
         try { return fn(); } catch (e) {
           const c = (errors.get(label) || 0) + 1; errors.set(label, c);
           if (c === 1) emit("error", `隊友 ${cls} 的「${label}」出錯：${e?.message || e}`);
           if (c >= 20) allow.delete(label);
           return undefined;
-        }
+        } finally { if (at) { player.x = x; player.y = y; } }
       }, fail() {} });
+      let self = null, player = null;
       const gear = F.equippedOf(cls) || {}, charms = F.charmsFor(cls, false);
-      const player = F.makePlayer(new w.player.sprite.constructor(), cls, gear, charms);
-      const worn = n.activeGear(gear, level, cls);
+      // 複本的模式是相反的（防止被寫成正式存檔），但專家模式不套用恰西升級：算角色數值時要用真正的模式
+      const asReal = (fn) => { const flipped = save.mode; save.mode = g.save.mode; try { return fn(); } finally { save.mode = flipped; } };
+      player = asReal(() => F.makePlayer(new w.player.sprite.constructor(), cls, gear, charms));
+      // 和遊戲開局相同的順序：先以剛建立的等級算身上的裝備，還原等級後再由 refreshGear 重新套用一次
+      const worn = n.activeGear(gear, player.level || 1, cls);
+      n.applyRanks(save, F.build); // 恰西買的力量、敏捷、體力、能量：遊戲在還原技能前先加，漏掉的話隊友會比本人弱
       if (rec) { n.loadBuild(F.build, rec.build); n.replayHistory(player, rec.build.history, n.gearTotals(worn, charms)); }
       player.level = F.build.level = level; player.life = player.maxLife;
       own(F, "gearOn", worn); own(F, "charmsOn", charms); own(F, "gearOnTotals", n.gearTotals(worn, charms)); own(F, "gearOnSockets", "");
       own(W, "player", player);
+      own(W, "acting", player); // 飛彈、範圍技、延遲效果會記下「誰放的」：沒記的話，命中時會套用主角的加成
       const spot = nearSpot(w, party?.actors.length || 0);
       player.x = spot.x; player.y = spot.y; player.facingX = 0; player.facingY = 1;
       own(F, "classArt", new g.classArt.constructor(g.art, g.bank));
       kit.setUp?.(W);
+      asReal(() => F.refreshGear?.());
+      player.life = player.maxLife;
       let look = null, joined = false;
       try {
       const [sheets] = await Promise.all([n.classSheets(kit), n.wornLook(kit, gear).then((x) => { look = holdLook(x); }), F.classArt.start?.(kit, [])]);
@@ -219,13 +234,14 @@ const actorsLib = (() => {
       if (!anims) throw new Error("載入外觀失敗");
       F.drawnLook = anims;
       F.keepClassArt();
+      try { F.borrowGearArt?.(); } catch (e) { emit("error", `隊友 ${cls} 的裝備技能無法載入：${e?.message || e}`); } // 裝備與傭兵觸發的技能：素材沒載入，遊戲就不會施放
       if (getGame()?.world !== w) { player.sprite.destroy(); return null; } // 載入期間已經離開這一局
       w.layer.addChild(player.sprite);
       if (opts.merc !== false) { try { F.bringMerc(); } catch (e) { emit("error", `隊友 ${cls} 的傭兵無法出場：${e?.message || e}`); } }
       const melee = opts.melee ?? MELEE.has(cls);
       const actor = { look, rest, drawn: new Set(), corpse: null, cls, name: opts.name || kit.name, F, W, w, player, melee, down: null, moving: false, aiAt: 0, goal: null, turn: Math.random() < 0.5 ? -1 : 1, range: 170 + Math.random() * 70, shiftAt: 0, wander: 0, target: null, hits: new WeakSet(), hurtAt: 0, owed: 0, errors, startXp: F.xp, startLevel: level, gained: 0, kills: 0, fresh: !rec, label: null };
       nameTag(g, actor, level);
-      joined = true;
+      self = actor; joined = true;
       return actor;
       } finally { if (!joined) freeLooks([look]); }
     }
@@ -503,7 +519,7 @@ const actorsLib = (() => {
     function regroup(w) {
       party.actors.forEach((a, i) => {
         const s = nearSpot(w, i), p = a.player;
-        clearCorpse(a); p.x = s.x; p.y = s.y; p.action = null; a.goal = a.target = null; a.aiAt = 0; a.hits = new WeakSet();
+        clearFlying(a); clearCorpse(a); p.x = s.x; p.y = s.y; p.action = null; a.goal = a.target = a.mercTarget = null; a.aiAt = 0; a.hits = new WeakSet();
         if (a.down === null) p.life = p.maxLife;
         const s0 = p.sprite; if (s0 && !s0.destroyed && !s0.parent) w.layer?.addChild?.(s0);
         const m = a.W.merc?.player; if (m) { m.x = s.x + 20; m.y = s.y + 20; }
@@ -534,13 +550,21 @@ const actorsLib = (() => {
         if (a.aiAt <= 0) { a.aiAt = 0.16 + Math.random() * 0.08; think(a, w); }
         walk(a, w, dt);
         a.owed += dt;
-        if (party.steps % party.every !== party.actors.indexOf(a) % party.every) continue; // 負擔過重時合併步長，冷卻時間不會少算
-        const d = a.owed; a.owed = 0; a.F.moving = a.moving;
+        // 負擔過重時合併步長（冷卻時間不會少算），隊友輪流分攤。飛行物最多隔一步就要動，不然看起來一頓一頓
+        const turn = party.steps + party.actors.indexOf(a);
+        if (party.every > 2 && turn % party.every) {
+          a.flyOwed = (a.flyOwed || 0) + dt;
+          if (turn % 2 === 0) { a.rest.only = "fly"; acting = a; try { step.call(a.F, a.flyOwed, ZERO); } catch {} acting = null; a.rest.only = null; a.flown = (a.flown || 0) + a.flyOwed; a.flyOwed = 0; }
+          continue;
+        }
+        if (party.every === 2 && turn % 2) continue;
+        const d = a.owed, fly = d - (a.flown || 0); a.owed = a.flown = a.flyOwed = 0; a.F.moving = a.moving;
         // 滿級隊友直接打死的怪不會掉經驗球：主角還沒滿級時補給主角（隊友由既有的分享一起拿到）
         const owed = a.F.level >= MAX_LEVEL && (g.level || 0) < MAX_LEVEL ? (party.watch || []).filter((e) => !e.dead) : null;
         acting = a;
+        if (fly < d - 1e-6) { a.rest.only = "fly"; try { step.call(a.F, fly, ZERO); } catch {} a.rest.only = "act"; }
         try { step.call(a.F, d, ZERO); } catch (e) { if (!a.failed) { a.failed = String(e?.stack || e).slice(0, 300); emit("error", `隊友 ${a.cls} 更新失敗：${e?.message || e}`); } }
-        acting = null;
+        acting = null; a.rest.only = null;
         p.life = Math.min(p.life, p.maxLife);
         if (owed) { let xp = 0; for (const e of owed) xp += killXp(e); if (xp > 0) try { g.gainXp(xp * tierXp(w)); } catch {} }
       }
@@ -576,7 +600,7 @@ const actorsLib = (() => {
         if (!cards?.length || n.onlyPoints(cards)) n.bankPoints(b); else n.takeCard(b, a.W, cards[chooseCard(cards, b, party.opts.skills)]);
         try { n.placePoints(b, p); } catch {}
       }
-      try { F.keepClassArt(); } catch {}
+      try { F.keepClassArt(); F.borrowGearArt?.(); } catch {}
     }
     function shareXp(g, amount) {
       if (!party || party.world !== g.world || !(amount > 0) || !(party.opts.xpShare > 0)) return;
@@ -665,6 +689,26 @@ const actorsLib = (() => {
       for (const h of [...hooks].reverse()) { try { h.restore(); } catch {} } hooks = [];
       try { if (gainHook?.restore()) gainHook = null; } catch {}
     }
+    // 近戰傭兵只打「離主人 80 以內」的怪，或主人站定後才追遠一點；隊友站得遠又一直移動，傭兵會永遠不出手。
+    // 所以傭兵那一步把主人的位置當成在目標旁邊，讓傭兵上前打離他最近的怪；隊友附近沒有怪就照原本跟著走。
+    const MERC_LEASH = 380;
+    function mercSpot(a) {
+      const p = a.player, m = a.W.merc?.player;
+      if (!m) return null;
+      const near = (e) => e && !e.dead && e.life > 0 && e.rank !== "breakable" && hypot(e.x - p.x, e.y - p.y) < MERC_LEASH;
+      if (!near(a.mercTarget) || a.w.time >= (a.mercAt || 0)) { // 每半秒重選一次
+        a.mercAt = a.w.time + 0.5; a.mercTarget = null; let best = Infinity;
+        for (const e of a.w.enemies) { if (!near(e)) continue; const d = hypot(e.x - m.x, e.y - m.y); if (d < best) { best = d; a.mercTarget = e; } }
+      }
+      const e = a.mercTarget;
+      if (!e) return null;
+      const dx = m.x - e.x, dy = m.y - e.y, d = hypot(dx, dy), gap = Math.min(d, (e.radius || 12) + 30);
+      return d > 1 ? { x: e.x + dx / d * gap, y: e.y + dy / d * gap } : { x: e.x, y: e.y };
+    }
+    // 換地圖時丟掉還在飛的東西（遊戲會清主角的，隊友這一份要自己清）
+    function clearFlying(a) {
+      for (const k of FLYING) for (const o of a.W[k].splice(0)) { if (!o || typeof o !== "object") continue; o.dead = true; try { const s = o.sprite || o.gfx; if (s && !s.destroyed) s.visible = false; } catch {} }
+    }
     // 只藏起沒有人在管的圖。不可銷毀：怪物身上的特效也可能是隊友那一步加的，正式場景之後還會用到。
     function hideOrphans(a) {
       const w = a.w, held = new Set();
@@ -673,7 +717,7 @@ const actorsLib = (() => {
       a.drawn.clear();
     }
     function drop(a) {
-      hush(a); clearCorpse(a);
+      hush(a); clearCorpse(a); try { clearFlying(a); } catch {}
       try { if (getGame()?.world === a.w) hideOrphans(a); } catch {}
       try { a.label?.destroy?.(); } catch {}
       try { if (a.W.merc) a.W.merc.standing = false; } catch {}
@@ -877,6 +921,10 @@ const actorsLib = (() => {
         c.stuck = moved < len * 0.3 ? c.stuck + dt : 0;
         c.slow = d < c.best - 1 ? 0 : c.slow + dt; c.best = Math.min(c.best, d); // 貼著牆滑、沒有更接近也算卡住
         if (c.path.length > 1 || d >= 4) if (c.stuck > 0.25 || c.slow > 0.8) { // 被擋住：從現在的位置重找一次，還是不行就換目標，不在牆邊罰站
+          free: for (const r of [7, 12, 18]) for (let k = 0; k < 8; k++) { // 勾在牆角：先挪到離牆遠一點的旁邊
+            const x = h.x + Math.cos(k * Math.PI / 4) * r, y = h.y + Math.sin(k * Math.PI / 4) * r;
+            if (walk(x, y) && walk(x - 8, y) && walk(x + 8, y) && walk(x, y - 6) && walk(x, y + 6)) { placeCamper(c, x, y); break free; }
+          }
           const again = c.goal.again ? null : route(walk, h, c.goal);
           if (again) { c.goal.again = true; c.path = again; c.stuck = c.slow = 0; c.best = Infinity; } else { h.idle = c.idle; c.goal = null; c.wait = 0.2; }
           continue;
