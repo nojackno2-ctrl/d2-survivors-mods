@@ -30,6 +30,8 @@ const actorsLib = (() => {
     [/n=\(\)=>([\w$]+)\(t,this\.world,e,([\w$]+)\(this\.world\.player\)\),r=n\(\);if\(([\w$]+)\(r\)\)\{([\w$]+)\(t\),[\w$]+\(\)&&this\.autoPlace\(\(\)=>([\w$]+)\(t,this\.world\.player\)\)/, ["levelCards", "weaponOf", "onlyPoints", "bankPoints", "placePoints"]],
     [/pick:n=>\{([\w$]+)\(t,this\.world,r\[n\]\)/, ["takeCard"]],
     [/snapshot:\(\)=>([\w$]+)\(this\.runHost\(\)\)/, ["snapshot"]],
+    // 登記使用中的外觀。必要：沒登記的外觀會被遊戲回收，還在畫面上就會讓整個遊戲停住
+    [/this\.shadows\.heroes=e\.heroes\.map\(e=>e\.view\),([\w$]+)\(/, ["keepLooks"]],
   ];
   const OPTIONAL = [
     [/this\.labels=n\.map\(\(e,t\)=>\{let i=([\w$]+)\(e,t===0/, ["label"]],
@@ -138,6 +140,21 @@ const actorsLib = (() => {
       return out.sort((a, b) => b.level - a.level);
     }
 
+    // ── 外觀登記 ──
+    // 遊戲在換裝、開場、進營地時，會銷毀所有「不屬於主角、也不在登記名單」的外觀貼圖。
+    // 隊友和營地走動用的外觀是這裡另外載入的，用到收隊為止都要在名單上；名單只有一份，所以連同營地角色的一起交。
+    const looks = new Set();
+    function syncLooks() {
+      const g = getGame();
+      if (!native?.keepLooks || !g) return;
+      const list = new Set(looks);
+      for (const h of g.camp?.heroes || []) list.add(h.look);
+      try { native.keepLooks([...list].filter((x) => typeof x?.sheets?.has === "function")); } catch (e) { emit("error", "外觀登記失敗：" + (e?.message || e)); }
+    }
+    // 一載入完就登記，不可等到要用時：同時載入的其他東西還沒好之前，主角就可能換裝
+    const holdLook = (look) => { if (look?.sheets) { looks.add(look); syncLooks(); } return look; };
+    function freeLooks(list) { let n = 0; for (const x of list) if (x && looks.delete(x)) n++; if (n) syncLooks(); }
+
     // ── 建立隊友 ──
     const quietHud = new Proxy({}, { get: (_, k) => k === "skillsOpen" || k === "questLogOpen" ? false : () => undefined, set: () => true });
     function copySave(g) {
@@ -195,7 +212,9 @@ const actorsLib = (() => {
       player.x = spot.x; player.y = spot.y; player.facingX = 0; player.facingY = 1;
       own(F, "classArt", new g.classArt.constructor(g.art, g.bank));
       kit.setUp?.(W);
-      const [sheets, look] = await Promise.all([n.classSheets(kit), n.wornLook(kit, gear), F.classArt.start?.(kit, [])]);
+      let look = null, joined = false;
+      try {
+      const [sheets] = await Promise.all([n.classSheets(kit), n.wornLook(kit, gear).then((x) => { look = holdLook(x); }), F.classArt.start?.(kit, [])]);
       const anims = look || (Object.keys(sheets?.anims || {}).length ? n.plainLook(sheets.anims, cls) : null);
       if (!anims) throw new Error("載入外觀失敗");
       F.drawnLook = anims;
@@ -204,9 +223,11 @@ const actorsLib = (() => {
       w.layer.addChild(player.sprite);
       if (opts.merc !== false) { try { F.bringMerc(); } catch (e) { emit("error", `隊友 ${cls} 的傭兵無法出場：${e?.message || e}`); } }
       const melee = opts.melee ?? MELEE.has(cls);
-      const actor = { rest, drawn: new Set(), corpse: null, cls, name: opts.name || kit.name, F, W, w, player, melee, down: null, moving: false, aiAt: 0, goal: null, turn: Math.random() < 0.5 ? -1 : 1, range: 170 + Math.random() * 70, shiftAt: 0, wander: 0, target: null, hits: new WeakSet(), hurtAt: 0, owed: 0, errors, startXp: F.xp, startLevel: level, gained: 0, kills: 0, fresh: !rec, label: null };
+      const actor = { look, rest, drawn: new Set(), corpse: null, cls, name: opts.name || kit.name, F, W, w, player, melee, down: null, moving: false, aiAt: 0, goal: null, turn: Math.random() < 0.5 ? -1 : 1, range: 170 + Math.random() * 70, shiftAt: 0, wander: 0, target: null, hits: new WeakSet(), hurtAt: 0, owed: 0, errors, startXp: F.xp, startLevel: level, gained: 0, kills: 0, fresh: !rec, label: null };
       nameTag(g, actor, level);
+      joined = true;
       return actor;
+      } finally { if (!joined) freeLooks([look]); }
     }
     // 頭上的名字是點陣圖，等級變了要重做一張
     function nameTag(g, a, level) {
@@ -639,6 +660,7 @@ const actorsLib = (() => {
       try { a.label?.destroy?.(); } catch {}
       try { if (a.W.merc) a.W.merc.standing = false; } catch {}
       try { a.player.sprite?.destroy?.({ children: true }); } catch {}
+      freeLooks([a.look]); // 圖先收掉才放開
     }
     /** 帶隊友進場。members：[{cls,name?,fresh?}]，最多七人（連自己一場八人）。 */
     async function assemble(members, opts = {}) {
@@ -709,7 +731,9 @@ const actorsLib = (() => {
           const kit = native.kitOf(c.h.cls), mode = kit?.modes?.run;
           if (!mode) continue;
           // 只載入走路這一組動作，不載整套外觀
-          const look = await native.idleLook({ ...kit, modes: { ...kit.modes, idle: mode } }, g.equippedOf(c.h.cls)).catch(() => null);
+          const look = holdLook(await native.idleLook({ ...kit, modes: { ...kit.modes, idle: mode } }, g.equippedOf(c.h.cls)).catch(() => null));
+          if (campers?.camp !== camp) return freeLooks([look]);
+          c.walkLook = look;
           if (look?.anims?.[mode] && campers?.camp === camp && !c.h.view.destroyed) { c.h.look = { ...c.look, anims: { ...c.look.anims, [mode]: look.anims[mode] } }; c.walkMode = mode; c.stride = look.stride; }
         }
       });
@@ -791,6 +815,7 @@ const actorsLib = (() => {
       for (const m of c.mercs) { // 傭兵的圖由分身場景持有；離開營地時遊戲會清掉整個圖層，這裡處理中途停用
         try { for (const x of m.sprites) if (!x.destroyed) x.destroy(); } catch {}
       }
+      const walk = c.list.map((x) => x.walkLook);
       for (const x of c.list) {
         hush(x);
         if (x.h.view.destroyed) continue;
@@ -798,6 +823,7 @@ const actorsLib = (() => {
         try { x.h.view.position.set(x.home.x, x.home.y); x.h.view.zIndex = x.home.y; const n = x.h.labels?.length || 0; x.h.labels?.forEach?.((l, i) => l.position.set(x.home.x, x.home.y - 80 - (n - 1 - i) * 16)); } catch {}
         if (x.ob) { x.ob.x = x.obHome.x; x.ob.y = x.obHome.y; }
       }
+      freeLooks(walk);
     }
     function destroy() { alive = false; stopCamp(); dismiss(); unhook(); }
     const api = { prepare, roster, assemble, dismiss, commit, status, say, startCamp, stopCamp, destroy };

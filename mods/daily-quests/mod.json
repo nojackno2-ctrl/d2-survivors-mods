@@ -2,7 +2,7 @@
   "schema": 1,
   "specVersion": "0.2.0",
   "id": "community.daily-quests",
-  "version": "1.0.2",
+  "version": "2.0.0",
   "authors": [
     "Community"
   ],
@@ -15,23 +15,27 @@
     "en": "Daily Quests"
   },
   "descriptions": {
-    "zh-TW": "每天三個小任務，打任何關卡都會累積，完成發金幣。",
-    "en": "Three small quests a day. Progress counts in every stage and pays gold."
+    "zh-TW": "每天三個有難度的任務，打任何關卡都會累積，獎勵是屬性全滿的高階獨特裝備、鑰匙和金幣。",
+    "en": "Three demanding quests a day that count in every stage. Rewards include perfect-roll uniques, keys and gold."
   },
   "guide": {
     "zh-TW": [
-      "每天會有 3 個任務，例如擊殺怪物、擊敗頭目、收集金幣、通關或存活一段時間。",
-      "打任何關卡都會累積進度，原版關卡和其他 mod 的關卡都算。",
-      "完成後自動發金幣，三個都完成再給一次額外獎勵。",
-      "任務依電腦日期每天更換，同一天重開遊戲不會變，也不能重複領獎。",
-      "可以和無盡模式或頭目連戰一起開。只發金幣，不會多出任何裝備。"
+      "每天三個任務：普通、困難、挑戰各一個，例如單場擊殺、限時打贏恐怖層、連勝。恐怖層的要求會跟著目前角色打贏過的最高層調整。",
+      "打任何關卡都會累積，原版關卡和其他 mod 的關卡都算。",
+      "平常不會顯示在畫面上，完成時才通知幾秒。要看進度和獎勵，按 Esc 暫停，再點左上角的「每日任務」。",
+      "獎勵：普通給金幣和一把鑰匙，困難給金幣和一件高階獨特裝備，挑戰給金幣和兩件。裝備的隨機屬性全部是最高值。",
+      "三個都完成，再送三種鑰匙各一把和一個赦免徽章；每連續完成 7 天，再送一本赫拉迪姆法典。",
+      "金幣直接入帳，物品在戰鬥中掉在你腳邊，記得撿。回營地才完成的，下一場戰鬥再掉。",
+      "獎勵都是遊戲原版的物品，關掉 mod 後照樣能用。任務依電腦日期每天更換，不能重複領獎。"
     ],
     "en": [
-      "You get 3 quests a day, such as killing monsters, defeating bosses, collecting gold, clearing a stage or surviving for a while.",
+      "Three quests a day: one Normal, one Hard and one Challenge, such as single-run kills, timed Terror clears or win streaks. Terror requirements follow your current hero's best cleared tier.",
       "Progress counts in every stage, both the base game's and those of other mods.",
-      "Gold is paid automatically when a quest is done, with a bonus for finishing all three.",
-      "Quests change with your computer's date. Restarting on the same day keeps them, and rewards can only be claimed once.",
-      "Works together with Endless Mode or Boss Rush. It only pays gold and never adds items."
+      "Nothing stays on screen. You get a short notice when a quest is done. To see progress and rewards, press Esc to pause and click \"Daily Quests\" at the top left.",
+      "Rewards: Normal pays gold and a key, Hard pays gold and a high-level unique item, Challenge pays gold and two of them. They always have perfect rolls.",
+      "Finishing all three adds one of each key and a Token of Absolution. Every 7 days in a row adds a Horadric Codex.",
+      "Gold is added at once. Items drop at your feet during battle, so pick them up. If a quest finishes in camp, they drop in your next battle.",
+      "All rewards are items from the base game and keep working without the mod. Quests change with your computer's date and pay only once."
     ]
   },
   "game": {
@@ -60,169 +64,25 @@
   ],
   "settings": [
     {
-      "key": "questsPerDay",
-      "type": "number",
-      "default": 3,
-      "min": 1,
-      "max": 5,
-      "names": {
-        "zh-TW": "每天任務數量",
-        "en": "Quests per day"
-      }
-    },
-    {
-      "key": "bonusGold",
-      "type": "number",
-      "default": 80000,
-      "min": 0,
-      "max": 2000000,
-      "names": {
-        "zh-TW": "全部完成的額外金幣",
-        "en": "Bonus gold for finishing all"
-      }
-    },
-    {
-      "key": "showBanner",
-      "type": "boolean",
-      "default": true,
-      "names": {
-        "zh-TW": "顯示任務進度",
-        "en": "Show quest progress"
-      }
-    },
-    {
-      "key": "seedSalt",
-      "type": "number",
-      "default": 1,
-      "min": 0,
-      "max": 999999
-    },
-    {
-      "key": "killBase",
+      "key": "difficulty",
       "type": "number",
       "default": 100,
-      "min": 10,
-      "max": 5000
+      "min": 50,
+      "max": 300,
+      "names": {
+        "zh-TW": "任務數量要求（%，隔天生效）",
+        "en": "Quest amounts (%, from the next day)"
+      }
     },
     {
-      "key": "killPerLv",
-      "type": "number",
-      "default": 5,
-      "min": 0,
-      "max": 100
-    },
-    {
-      "key": "killGoldBase",
-      "type": "number",
-      "default": 20000,
-      "min": 0,
-      "max": 1000000
-    },
-    {
-      "key": "killGoldPerLv",
-      "type": "number",
-      "default": 500,
-      "min": 0,
-      "max": 50000
-    },
-    {
-      "key": "bossBase",
-      "type": "number",
-      "default": 3,
-      "min": 1,
-      "max": 50
-    },
-    {
-      "key": "bossLvStep",
-      "type": "number",
-      "default": 20,
-      "min": 1,
-      "max": 99
-    },
-    {
-      "key": "bossGoldReward",
-      "type": "number",
-      "default": 25000,
-      "min": 0,
-      "max": 1000000
-    },
-    {
-      "key": "goldBase",
-      "type": "number",
-      "default": 10000,
-      "min": 1000,
-      "max": 5000000
-    },
-    {
-      "key": "goldPerLv",
-      "type": "number",
-      "default": 1000,
-      "min": 0,
-      "max": 100000
-    },
-    {
-      "key": "goldRewardBase",
-      "type": "number",
-      "default": 30000,
-      "min": 0,
-      "max": 2000000
-    },
-    {
-      "key": "goldRewardPerLv",
-      "type": "number",
-      "default": 800,
-      "min": 0,
-      "max": 50000
-    },
-    {
-      "key": "clearTarget",
-      "type": "number",
-      "default": 1,
-      "min": 1,
-      "max": 10
-    },
-    {
-      "key": "clearGoldReward",
-      "type": "number",
-      "default": 40000,
-      "min": 0,
-      "max": 1000000
-    },
-    {
-      "key": "surviveBaseSec",
-      "type": "number",
-      "default": 180,
-      "min": 30,
-      "max": 3600
-    },
-    {
-      "key": "surviveGoldReward",
-      "type": "number",
-      "default": 25000,
-      "min": 0,
-      "max": 1000000
-    },
-    {
-      "key": "saveThrottleSec",
-      "type": "number",
-      "default": 5,
-      "min": 1,
-      "max": 60
-    },
-    {
-      "key": "preventSameDayReclaim",
+      "key": "pinProgress",
       "type": "boolean",
-      "default": true
-    },
-    {
-      "key": "trackBossByUid",
-      "type": "boolean",
-      "default": true
-    },
-    {
-      "key": "useGoldDeltaClamp",
-      "type": "boolean",
-      "default": true
+      "default": false,
+      "names": {
+        "zh-TW": "戰鬥中一直顯示進度",
+        "en": "Always show progress in battle"
+      }
     }
-  ]
+  ],
+  "minToolkit": "1.2.15"
 }

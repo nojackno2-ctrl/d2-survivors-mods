@@ -1,353 +1,211 @@
-// 每日任務（community.daily-quests）：純唯讀觀測，依本機日期決定性產生 3 個任務，完成後自動領獎並防重複領獎。
-function uiLang(api) {
-  const raw = String(api?.lang ?? api?.ctx?.lang ?? "zh-TW");
-  return raw === "zh-TW" || raw === "zh-CN" ? raw : "en";
-}
+// 每日任務：每天三個任務（普通、困難、挑戰），打任何關卡都會累積。
+// 平常不佔畫面：完成時才短暫通知；要看進度，按 Esc 暫停後點「每日任務」。
+// 獎勵都是遊戲原版的東西（由工具包請遊戲自己產生），拿掉 mod 後照樣能用。
+const lang = (api) => { const raw = String(api?.lang ?? "zh-TW"); return raw === "zh-TW" || raw === "zh-CN" ? raw : "en"; };
+const tr = (api, tw, cn, en) => { const l = lang(api); return l === "zh-TW" ? tw : l === "zh-CN" ? cn : en; };
+const num = (n) => Math.floor(n).toLocaleString("en-US");
+const clock = (sec) => { const s = Math.max(0, Math.round(sec)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 
-function tr(api, zhTW, zhCN, en) {
-  const lang = uiLang(api);
-  if (lang === "zh-TW") return zhTW;
-  if (lang === "zh-CN") return zhCN;
-  return en;
-}
-
-const QUEST_LABELS = {
-  kill: { "zh-TW": "擊殺怪物", "zh-CN": "击杀怪物", en: "Kill monsters" },
-  boss: { "zh-TW": "擊敗頭目", "zh-CN": "击败头目", en: "Defeat bosses" },
-  gold: { "zh-TW": "收集金幣", "zh-CN": "收集金币", en: "Collect gold" },
-  clear: { "zh-TW": "通關恐怖層", "zh-CN": "通关恐怖层", en: "Clear Terror tier" },
-  survive: { "zh-TW": "累計生存（秒）", "zh-CN": "累计生存（秒）", en: "Survive (sec)" },
+const FORMAT = 2; // 任務資料的格式；舊格式會重新出題
+const TIERS = ["normal", "hard", "challenge"];
+const TIER_NAME = { normal: ["普通", "普通", "Normal"], hard: ["困難", "困难", "Hard"], challenge: ["挑戰", "挑战", "Challenge"] };
+const KEYS = ["terrorKey", "hateKey", "destructionKey"];
+const ITEM_NAME = {
+  unique: ["高階獨特裝備（屬性全滿）", "高阶独特装备（属性全满）", "high-level unique (perfect rolls)"],
+  terrorKey: ["恐懼之鑰", "恐惧之钥", "Key of Terror"], hateKey: ["憎恨之鑰", "憎恨之钥", "Key of Hate"], destructionKey: ["毀滅之鑰", "毁灭之钥", "Key of Destruction"],
+  token: ["赦免徽章", "赦免徽章", "Token of Absolution"], codex: ["赫拉迪姆法典", "赫拉迪姆法典", "Horadric Codex"],
 };
 
-function questLabel(api, q) {
-  const entry = QUEST_LABELS[q.id];
-  if (entry) return entry[uiLang(api)] || entry.en;
-  return q.label || q.id;
+// 任務種類。tierPct＝要打的恐怖層占自己最高層的幾成；沒打過恐怖層的角色改出不需要恐怖層的題目。
+const QUESTS = {
+  normal: [
+    { id: "kill", target: (lv) => 1500 + 65 * lv },
+    { id: "gold", target: (lv) => 20000 + 2800 * lv },
+    { id: "clear", target: () => 3, tierPct: 0.3, terror: true },
+  ],
+  hard: [
+    { id: "clear", target: () => 2, tierPct: 0.6, terror: true },
+    { id: "boss", target: (lv) => 15 + Math.floor(lv / 10) },
+    { id: "runKill", target: (lv) => 500 + 35 * lv },
+  ],
+  challenge: [
+    { id: "clear", target: () => 1, tierPct: 0.85, terror: true },
+    { id: "fast", target: () => 1, tierPct: 0.6, limitSec: 300, terror: true },
+    { id: "streak", target: () => 5, tierPct: 0.5, terror: true },
+    { id: "boss", target: (lv) => 40 + Math.floor(lv / 4), terror: false },
+  ],
+};
+const GOLD = { normal: 200000, hard: 500000, challenge: 1000000 };
+const STREAK_DAYS = 7;
+
+function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function random(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const pickOne = (list, rng) => list[Math.floor(rng() * list.length)];
+
+function makeQuests(date, level, hasTerror, percent) {
+  const rng = random(hash("v2:" + date)), lv = Math.max(1, Math.min(99, Math.round(level || 1))), used = new Set(), scale = Math.max(0.5, percent / 100);
+  return TIERS.map((tier) => {
+    const pool = QUESTS[tier].filter((q) => hasTerror ? q.terror !== false : !q.terror), fresh = pool.filter((q) => !used.has(q.id)), q = pickOne(fresh.length ? fresh : pool, rng);
+    used.add(q.id);
+    const base = q.target(lv), target = base >= 10 ? Math.round(base * scale) : base;
+    const items = tier === "normal" ? [pickOne(KEYS, rng)] : tier === "hard" ? ["unique"] : ["unique", "unique"];
+    return { tier, id: q.id, target, tierPct: q.tierPct || 0, limitSec: q.limitSec || 0, progress: 0, done: false, reward: { gold: Math.round(GOLD[tier] * Math.max(0.2, lv / 99) / 1000) * 1000, items } };
+  });
 }
-function fnv1a32(str) {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 16777619);
+
+const needTier = (q, best) => q.tierPct ? Math.max(1, Math.floor(best * q.tierPct)) : 0;
+function questText(api, q, best) {
+  const t = needTier(q, best), n = num(q.target);
+  switch (q.id) {
+    case "kill": return tr(api, `擊殺 ${n} 隻怪物`, `击杀 ${n} 只怪物`, `Kill ${n} monsters`);
+    case "gold": return tr(api, `打到 ${n} 金幣`, `打到 ${n} 金币`, `Earn ${n} gold in battle`);
+    case "boss": return tr(api, `擊敗 ${n} 隻頭目`, `击败 ${n} 只头目`, `Defeat ${n} bosses`);
+    case "runKill": return tr(api, `在同一場擊殺 ${n} 隻怪物`, `在同一场击杀 ${n} 只怪物`, `Kill ${n} monsters in one run`);
+    case "clear": return tr(api, `打贏恐怖 ${t} 層以上 ${n} 次`, `打赢恐怖 ${t} 层以上 ${n} 次`, `Clear Terror ${t} or higher ${n} time(s)`);
+    case "fast": return tr(api, `在 ${clock(q.limitSec)} 內打贏恐怖 ${t} 層以上`, `在 ${clock(q.limitSec)} 内打赢恐怖 ${t} 层以上`, `Clear Terror ${t} or higher within ${clock(q.limitSec)}`);
+    case "streak": return tr(api, `連續打贏恐怖 ${t} 層以上 ${n} 場（輸了或中途離開重算）`, `连续打赢恐怖 ${t} 层以上 ${n} 场（输了或中途离开重算）`, `Win ${n} runs in a row on Terror ${t} or higher (losing or leaving resets it)`);
+    default: return q.id;
   }
-  return h >>> 0;
 }
-
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function () {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+// 物品名稱優先用遊戲畫面上的譯名
+const itemText = (api, kind) => { const n = ITEM_NAME[kind] || [kind, kind, kind]; return kind === "unique" || lang(api) === "en" ? tr(api, ...n) : api.translate(n[2], tr(api, ...n)); };
+function rewardText(api, reward) {
+  const count = new Map(); for (const k of reward.items) count.set(k, (count.get(k) || 0) + 1);
+  return [...(reward.gold ? [tr(api, `${num(reward.gold)} 金幣`, `${num(reward.gold)} 金币`, `${num(reward.gold)} gold`)] : []), ...[...count].map(([k, n]) => itemText(api, k) + (n > 1 ? ` ×${n}` : ""))].join(tr(api, "、", "、", ", "));
 }
+const allReward = () => ({ gold: 0, items: [...KEYS, "token"] });
+const streakReward = () => ({ gold: 0, items: ["codex"] });
 
-function buildPool(lv, api) {
-  const safeLv = Math.max(1, Math.min(99, Math.round(lv || 1)));
-  return [
-    {
-      id: "kill",
-      label: "擊殺怪物",
-      target: api.settings.get("killBase") + api.settings.get("killPerLv") * safeLv,
-      reward: { gold: api.settings.get("killGoldBase") + api.settings.get("killGoldPerLv") * safeLv },
-    },
-    {
-      id: "boss",
-      label: "擊敗頭目",
-      target: api.settings.get("bossBase") + Math.floor(safeLv / Math.max(1, api.settings.get("bossLvStep"))),
-      reward: { gold: Math.round(api.settings.get("bossGoldReward")) },
-    },
-    {
-      id: "gold",
-      label: "收集金幣",
-      target: api.settings.get("goldBase") + api.settings.get("goldPerLv") * safeLv,
-      reward: { gold: api.settings.get("goldRewardBase") + api.settings.get("goldRewardPerLv") * safeLv },
-    },
-    {
-      id: "clear",
-      label: "通關恐怖層",
-      target: Math.round(api.settings.get("clearTarget")),
-      reward: { gold: Math.round(api.settings.get("clearGoldReward")) },
-    },
-    {
-      id: "survive",
-      label: "累計生存（秒）",
-      target: Math.round(api.settings.get("surviveBaseSec")),
-      reward: { gold: Math.round(api.settings.get("surviveGoldReward")) },
-    },
-  ];
-}
+let state = null, run = null, dirty = false, savedAt = 0, giving = false, giveAt = 0, lastGold = null;
 
-function generateDailyQuests(dateStr, lv, api) {
-  const pool = buildPool(lv, api);
-  const count = Math.max(1, Math.min(pool.length, Math.round(api.settings.get("questsPerDay"))));
-  const salt = api.settings.get("seedSalt");
-  const rng = mulberry32(fnv1a32(`${dateStr}:${salt}`));
-  const remaining = pool.slice();
-  const picked = [];
-  for (let i = 0; i < count; i++) {
-    const idx = Math.floor(rng() * remaining.length);
-    const q = remaining.splice(idx, 1)[0];
-    picked.push({
-      id: q.id,
-      label: q.label,
-      target: q.target,
-      progress: 0,
-      claimed: false,
-      reward: q.reward,
-    });
-  }
-  return picked;
-}
-
-function isYesterday(prevDate, curDate) {
-  if (!prevDate || !curDate) return false;
-  const p = Date.parse(`${prevDate}T00:00:00Z`);
-  const c = Date.parse(`${curDate}T00:00:00Z`);
-  if (!Number.isFinite(p) || !Number.isFinite(c)) return false;
-  return Math.round((c - p) / 86400000) === 1;
-}
-
-let state = null;
-let tracker = null;
-
-function createTracker() {
-  return {
-    worldId: 0,
-    lastKills: 0,
-    lastWorldGold: 0,
-    lastSaveGold: 0,
-    lastElapsed: 0,
-    countedBossUids: new Set(),
-    lastBossDead: false,
-    countedClearWorldIds: new Set(),
-    dirty: false,
-    lastSavedAt: 0,
-  };
-}
-
-function ensureDateState(ctx, api) {
+function save(api) { api.storage.set("state", state); dirty = false; savedAt = Date.now(); }
+const daysApart = (a, b) => { const x = Date.parse(a + "T00:00:00Z"), y = Date.parse(b + "T00:00:00Z"); return Number.isFinite(x) && Number.isFinite(y) ? Math.round((y - x) / 86400000) : NaN; };
+function openDay(ctx, api) {
   const today = ctx.localDate;
-  if (state && state.date === today) return false;
-  const stored = api.storage.get("state", null);
-  if (stored && typeof stored === "object" && stored.date === today && Array.isArray(stored.quests)) {
-    state = stored;
-    return false;
-  }
-  const prev = state || (stored && typeof stored === "object" ? stored : null);
-  const allPrevDone = !!(prev && Array.isArray(prev.quests) && prev.quests.length > 0 && prev.quests.every((q) => q.claimed));
-  const claimedDates = prev && Array.isArray(prev.claimedDates) ? prev.claimedDates.slice(-30) : [];
-  const nextStreak = prev ? (allPrevDone && isYesterday(prev.date, today) ? (prev.streak || 0) + 1 : 0) : 0;
-  const alreadyBonusToday = claimedDates.includes(today);
+  if (state?.date === today) return false;
+  const old = state || api.storage.get("state", null);
+  if (old?.format === FORMAT && old.date === today && Array.isArray(old.quests)) { state = old; state.pending ||= []; return false; }
+  const kept = old?.format === FORMAT, finished = kept && old.allDone && daysApart(old.date, today) === 1;
+  const best = ctx.terrorBest || 0;
   state = {
-    date: today,
-    lockedLevel: Math.max(1, Math.min(99, Math.round(ctx.level || 1))),
-    quests: generateDailyQuests(today, ctx.level, api),
-    bonusClaimed: alreadyBonusToday && api.settings.get("preventSameDayReclaim"),
-    claimedDates,
-    lastClaimedDate: prev?.lastClaimedDate || "",
-    streak: nextStreak,
-    totalDone: Number.isFinite(prev?.totalDone) ? prev.totalDone : 0,
+    format: FORMAT, date: today, best, quests: makeQuests(today, ctx.level, best > 0, api.settings.get("difficulty")),
+    allDone: false, streak: finished ? old.streak || 0 : 0,
+    pending: kept && Array.isArray(old.pending) ? old.pending : [], // 還沒拿到的物品留到隔天也不會消失
+    totalDone: Number.isFinite(old?.totalDone) ? old.totalDone : 0,
   };
-  api.storage.set("state", state);
-  tracker.dirty = false;
+  save(api);
   return true;
 }
 
-function grantReward(reward, api) {
-  if (!reward || typeof reward !== "object") return false;
-  if (reward.gold > 0) return giveGold(reward.gold, api).ok;
-  return false;
+// 金幣馬上給；物品排隊，在戰鬥中一件一件掉在腳邊
+function award(api, reward) {
+  let gold = 0;
+  if (reward.gold > 0) { const r = api.reward.gold(reward.gold); if (r.ok) { gold = r.added || 0; if (Number.isFinite(lastGold)) lastGold += gold; } }
+  state.pending.push(...reward.items);
+  return gold;
 }
-
-// 自己發的獎勵不算「收集金幣」的進度
-function giveGold(amount, api) {
-  const result = api.reward.gold(amount);
-  if (result.ok && Number.isFinite(tracker.lastGoldTotal)) tracker.lastGoldTotal += result.added || 0;
-  return result;
+function finish(api, q, best) {
+  q.done = true; q.progress = q.target;
+  award(api, q.reward);
+  const lines = [tr(api, "每日任務完成！", "每日任务完成！", "Daily quest complete!"), questText(api, q, best), tr(api, "獎勵：", "奖励：", "Reward: ") + rewardText(api, q.reward)];
+  api.log.info(lines.join("｜"));
+  if (!state.allDone && state.quests.every((x) => x.done)) {
+    state.allDone = true; state.streak++; state.totalDone++;
+    award(api, allReward());
+    lines.push(tr(api, "今天全部完成，額外獎勵：", "今天全部完成，额外奖励：", "All done today, bonus: ") + rewardText(api, allReward()));
+    if (state.streak % STREAK_DAYS === 0) { award(api, streakReward()); lines.push(tr(api, `連續 ${state.streak} 天，再送：`, `连续 ${state.streak} 天，再送：`, `${state.streak}-day streak: `) + rewardText(api, streakReward())); }
+    api.log.info(lines[lines.length - 1]);
+  }
+  api.ui.notice(lines, 9);
+  save(api);
 }
-
-function checkAndClaim(api) {
-  let changed = false;
+function advance(api, id, amount, test = () => true) {
   for (const q of state.quests) {
-    if (!q.claimed && q.progress >= q.target) {
-      q.progress = q.target;
-      q.claimed = true;
-      grantReward(q.reward, api);
-      const qName = questLabel(api, q);
-      api.log.info(tr(
-        api,
-        `任務完成並領獎：${qName}（${q.target}）`,
-        `任务完成并领奖：${qName}（${q.target}）`,
-        `Quest completed & claimed: ${qName} (${q.target})`,
-      ));
-      changed = true;
-    }
+    if (q.done || q.id !== id || !(amount > 0) || !test(q)) continue;
+    q.progress = Math.min(q.target, q.progress + amount); dirty = true;
+    if (q.progress >= q.target) finish(api, q, run?.best ?? state.best);
   }
-  const allDone = state.quests.length > 0 && state.quests.every((q) => q.claimed);
-  if (allDone && !state.bonusClaimed) {
-    const prevent = api.settings.get("preventSameDayReclaim");
-    if (!(prevent && state.lastClaimedDate === state.date)) {
-      state.bonusClaimed = true;
-      state.lastClaimedDate = state.date;
-      if (!state.claimedDates.includes(state.date)) state.claimedDates.push(state.date);
-      state.totalDone++;
-      const bonusGold = Math.round(api.settings.get("bonusGold"));
-      if (bonusGold > 0) giveGold(bonusGold, api);
-      api.log.info(tr(
-        api,
-        `今日 ${state.quests.length} 項任務全完成！額外獎勵 金幣 +${bonusGold}`,
-        `今日 ${state.quests.length} 项任务全完成！额外奖励 金币 +${bonusGold}`,
-        `All ${state.quests.length} daily quests completed! Bonus: Gold +${bonusGold}`,
-      ));
-      changed = true;
-    }
-  }
-  return changed;
 }
 
-function addProgress(id, amount) {
-  if (!(amount > 0)) return false;
-  let changed = false;
-  for (const q of state.quests) {
-    if (q.id === id && !q.claimed) {
-      const next = Math.min(q.target, q.progress + amount);
-      if (next !== q.progress) {
-        q.progress = next;
-        changed = true;
-      }
-    }
-  }
-  return changed;
+function give(ctx, api) {
+  if (giving || !state.pending.length || ctx.state !== "playing" || !ctx.inRun || ctx.training || Date.now() < giveAt) return;
+  const kind = state.pending[0], mine = state;
+  giving = true;
+  // 先記成已發再請遊戲產生：中途關遊戲頂多少一件，不會重複領
+  state.pending.shift(); save(api);
+  Promise.resolve(api.reward.item(kind, kind === "unique" ? { perfect: true, minLevel: 60 } : {})).catch((e) => ({ ok: false, reason: String(e?.message || e), retry: false })).then((r) => {
+    giving = false; giveAt = Date.now() + (r.ok ? 700 : r.retry ? 2000 : 30000);
+    if (r.ok) return api.ui.notice([tr(api, "每日任務獎勵：", "每日任务奖励：", "Daily quest reward: ") + (r.name || itemText(api, kind)) + (r.perfect ? tr(api, "（屬性全滿）", "（属性全满）", " (perfect rolls)") : ""), tr(api, "掉在你腳邊", "掉在你脚边", "Dropped at your feet")], 7);
+    const keep = state || mine; // 等待期間可能換日或停用
+    keep.pending.unshift(kind); api.storage.set("state", keep);
+    if (!r.retry) api.log.warn(tr(api, "獎勵暫時發不出來：", "奖励暂时发不出来：", "Reward not delivered yet: ") + r.reason);
+  });
 }
 
-function renderHud(api) {
-  if (!api.settings.get("showBanner")) {
-    api.ui.setBanner([]);
-    return;
-  }
-  const lines = [tr(api, `每日任務（${state.date}）`, `每日任务（${state.date}）`, `Daily Quests (${state.date})`)];
-  for (const q of state.quests) {
-    const mark = q.claimed ? "[✓]" : "[ ]";
-    lines.push(`${mark} ${questLabel(api, q)} ${Math.floor(q.progress)}/${q.target}`);
-  }
-  if (state.bonusClaimed) lines.push(tr(api, "★ 全完成獎勵已領取", "★ 全完成奖励已领取", "★ Bonus reward claimed"));
-  api.ui.setBanner(lines);
+function openList(api) {
+  const ctx = api.ctx; openDay(ctx, api);
+  const best = run?.best ?? ctx.terrorBest ?? state.best, done = state.quests.filter((q) => q.done).length, left = STREAK_DAYS - (state.streak % STREAK_DAYS);
+  const note = state.quests.map((q) => {
+    const progress = q.done ? tr(api, "已完成", "已完成", "Done") : `${num(q.progress)} / ${num(q.target)}`;
+    return `${q.done ? "✓" : "・"}【${tr(api, ...TIER_NAME[q.tier])}】${questText(api, q, best)}\n　${tr(api, "進度", "进度", "Progress")}：${progress}\n　${tr(api, "獎勵", "奖励", "Reward")}：${rewardText(api, q.reward)}`;
+  });
+  note.push(tr(api, `三個都完成（${done}/3）再送：`, `三个都完成（${done}/3）再送：`, `Finish all three (${done}/3) for: `) + rewardText(api, allReward()));
+  note.push(tr(api, `連續完成 ${state.streak} 天，再 ${left} 天送：`, `连续完成 ${state.streak} 天，再 ${left} 天送：`, `${state.streak}-day streak, ${left} more day(s) for: `) + rewardText(api, streakReward()));
+  if (state.pending.length) note.push(tr(api, `還有 ${state.pending.length} 件獎勵，下次戰鬥時會掉在你腳邊。`, `还有 ${state.pending.length} 件奖励，下次战斗时会掉在你脚边。`, `${state.pending.length} reward(s) waiting; they drop at your feet in your next battle.`));
+  api.ui.openForm({ title: tr(api, "每日任務", "每日任务", "Daily Quests"), note: note.join("\n\n"), fields: [], buttons: [{ id: "cancel", label: tr(api, "關閉", "关闭", "Close"), primary: true }] }, () => false);
 }
 
-function syncBaselines(ctx) {
-  tracker.worldId = ctx.worldId;
-  tracker.lastKills = ctx.kills;
-  tracker.lastWorldGold = ctx.worldGold;
-  tracker.lastSaveGold = ctx.saveGold;
-  tracker.lastElapsed = ctx.elapsedSec;
-  tracker.lastBossDead = !!(ctx.boss && ctx.boss.dead);
-  if (ctx.boss && ctx.boss.dead && ctx.boss.uid) tracker.countedBossUids.add(ctx.boss.uid);
-  if (ctx.tierDone && ctx.worldId) tracker.countedClearWorldIds.add(ctx.worldId);
+function pinned(api) {
+  if (!api.settings.get("pinProgress")) return api.ui.setBanner([]);
+  api.ui.setBanner(state.quests.map((q) => `${q.done ? "✓" : "・"} ${questText(api, q, run?.best ?? state.best)}　${q.done ? "" : `${num(q.progress)}/${num(q.target)}`}`));
 }
+
+// 一場的結果：打贏看 tierDone；沒打贏就換場、回營地或陣亡，連勝歸零
+function closeRun(api) {
+  if (run && !run.won && run.tier > 0 && run.sec > 3) for (const q of state.quests) if (q.id === "streak" && !q.done && q.progress && run.tier >= needTier(q, run.best)) { q.progress = 0; dirty = true; }
+  run = null;
+}
+function beginRun(ctx) { run = { id: ctx.worldId, tier: ctx.terrorTier, best: ctx.terrorBest || 0, kills: ctx.kills, startKills: ctx.kills, boss: new Set(), won: !!ctx.tierDone, sec: ctx.elapsedSec }; if (ctx.boss?.dead) run.boss.add(ctx.boss.uid); }
 
 export default {
   onLoad(api) {
-    tracker = createTracker();
-    const ctx = api.ctx;
-    ensureDateState(ctx, api);
-    syncBaselines(ctx);
-    renderHud(api);
-    api.log.info(tr(api, `每日任務已載入（${state.date}）`, `每日任务已加载（${state.date}）`, `Daily Quests loaded (${state.date})`));
-    api.onCleanup(() => {
-      if (state && tracker?.dirty) {
-        api.storage.set("state", state);
-        tracker.dirty = false;
+    state = null; run = null; dirty = false; giving = false; giveAt = 0; lastGold = null;
+    openDay(api.ctx, api);
+    api.ui.setMenuButton(tr(api, "每日任務", "每日任务", "Daily Quests"), () => openList(api));
+    api.onCleanup(() => { if (state) save(api); api.ui.setMenuButton(null); api.ui.notice([]); api.ui.setBanner([]); });
+  },
+  onWorldStart(ctx, api) { openDay(ctx, api); closeRun(api); if (ctx.inRun) beginRun(ctx); },
+  onTick(_dt, ctx, api) {
+    openDay(ctx, api);
+    if (run && (ctx.worldId !== run.id || (!ctx.inRun && !ctx.tierDone && ["camp", "select", "menu", "dead"].includes(ctx.state)))) closeRun(api);
+    if (!run && ctx.inRun && !ctx.training) beginRun(ctx);
+
+    // 總金幣（存檔＋場上還沒入帳的）增加才算；買賣在營地，不算
+    if (ctx.inRun && Number.isFinite(lastGold) && ctx.goldTotal > lastGold) advance(api, "gold", ctx.goldTotal - lastGold);
+    lastGold = ctx.inRun ? api.ctx.goldTotal : null;
+
+    if (run) {
+      run.sec = Math.max(run.sec, ctx.elapsedSec); run.tier = ctx.terrorTier || run.tier;
+      const killed = ctx.kills - run.kills; run.kills = Math.max(run.kills, ctx.kills);
+      if (killed > 0) {
+        advance(api, "kill", killed);
+        const total = run.kills - run.startKills;
+        for (const q of state.quests) if (q.id === "runKill" && !q.done && total > q.progress) advance(api, "runKill", total - q.progress);
       }
-      api.ui.setBanner([]);
-    });
-  },
-  onWorldStart(ctx, api) {
-    if (!tracker) tracker = createTracker();
-    ensureDateState(ctx, api);
-    syncBaselines(ctx);
-    renderHud(api);
-  },
-  onTick(dt, ctx, api) {
-    if (!tracker) tracker = createTracker();
-    const rolled = ensureDateState(ctx, api);
-    if (rolled) {
-      tracker.countedBossUids.clear();
-      tracker.countedClearWorldIds.clear();
-      syncBaselines(ctx);
-    }
-
-    if (ctx.worldId !== tracker.worldId) {
-      syncBaselines(ctx);
-    }
-
-    let changed = false;
-    const useClamp = api.settings.get("useGoldDeltaClamp");
-
-    // 擊殺數差額
-    const killDelta = ctx.kills - tracker.lastKills;
-    if (killDelta > 0) changed = addProgress("kill", killDelta) || changed;
-    tracker.lastKills = useClamp ? Math.max(0, ctx.kills) : ctx.kills;
-
-    // 金幣差額（只計正增量）
-    // 用總金幣（存檔＋場上還沒入帳的）：陣亡、開商店或切到背景時的入帳不會重複算
-    const total = Number.isFinite(ctx.goldTotal) ? ctx.goldTotal : ctx.saveGold + (ctx.inRun ? ctx.worldGold : 0);
-    const goldDelta = Number.isFinite(tracker.lastGoldTotal) ? total - tracker.lastGoldTotal : 0;
-    if (goldDelta > 0) changed = addProgress("gold", goldDelta) || changed;
-    tracker.lastGoldTotal = total;
-    tracker.lastWorldGold = ctx.worldGold;
-    tracker.lastSaveGold = ctx.saveGold;
-
-    // 生存秒數增量
-    if (ctx.inRun && ctx.state === "playing") {
-      const secDelta = ctx.elapsedSec > tracker.lastElapsed ? (ctx.elapsedSec - tracker.lastElapsed) : (dt > 0 ? dt : 0);
-      if (secDelta > 0) changed = addProgress("survive", secDelta) || changed;
-      tracker.lastElapsed = ctx.elapsedSec;
-    }
-
-    // 頭目擊殺偵測
-    if (ctx.boss && ctx.boss.dead) {
-      if (api.settings.get("trackBossByUid") && ctx.boss.uid) {
-        if (!tracker.countedBossUids.has(ctx.boss.uid)) {
-          tracker.countedBossUids.add(ctx.boss.uid);
-          changed = addProgress("boss", 1) || changed;
+      if (ctx.boss?.dead && ctx.boss.uid && !run.boss.has(ctx.boss.uid)) { run.boss.add(ctx.boss.uid); advance(api, "boss", 1); }
+      if (ctx.tierDone && !run.won) {
+        run.won = true;
+        if (run.tier > 0) {
+          const enough = (q) => run.tier >= needTier(q, run.best);
+          advance(api, "clear", 1, enough); advance(api, "streak", 1, enough);
+          advance(api, "fast", 1, (q) => enough(q) && run.sec <= q.limitSec);
         }
-      } else if (!tracker.lastBossDead) {
-        changed = addProgress("boss", 1) || changed;
       }
-      tracker.lastBossDead = true;
-    } else {
-      tracker.lastBossDead = false;
     }
-
-    // 恐怖層通關偵測
-    if (ctx.tierDone && ctx.terrorTier > 0 && !tracker.countedClearWorldIds.has(ctx.worldId)) {
-      tracker.countedClearWorldIds.add(ctx.worldId);
-      changed = addProgress("clear", 1) || changed;
-    }
-
-    const claimedNow = checkAndClaim(api);
-    if (changed || claimedNow) tracker.dirty = true;
-
-    const nowSec = Date.now() / 1000;
-    const throttle = Math.max(1, api.settings.get("saveThrottleSec"));
-    if (claimedNow || (tracker.dirty && nowSec - tracker.lastSavedAt >= throttle)) {
-      api.storage.set("state", state);
-      tracker.dirty = false;
-      tracker.lastSavedAt = nowSec;
-    }
-
-    renderHud(api);
+    give(ctx, api);
+    if (dirty && Date.now() - savedAt >= 5000) save(api);
+    pinned(api);
   },
-  onUnload(api) {
-    if (state && tracker?.dirty) {
-      api.storage.set("state", state);
-      tracker.dirty = false;
-    }
-    api.ui.setBanner([]);
-    state = null;
-    tracker = null;
-    api.log.info(tr(api, "每日任務已卸載", "每日任务已卸载", "Daily Quests unloaded"));
-  },
+  diagnostics: () => state && { date: state.date, quests: state.quests.map((q) => ({ tier: q.tier, id: q.id, progress: q.progress, target: q.target, done: q.done })), pending: state.pending.length, streak: state.streak },
+  onUnload(api) { if (state) save(api); state = null; run = null; api.ui.setBanner([]); },
 };

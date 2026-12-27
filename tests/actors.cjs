@@ -149,7 +149,7 @@ function makeGame({ mode = "sc", online = false } = {}) {
 }
 
 function makeStubLoad({ onSnapshot } = {}) {
-  const seenSaves = [];
+  const seenSaves = [], kept = [];
   const fnCache = new Map();
   const makeStub = (file, name) => {
     const key = `${file}:${name}`;
@@ -157,7 +157,7 @@ function makeStubLoad({ onSnapshot } = {}) {
     return fnCache.get(key);
   };
   return {
-    seenSaves,
+    seenSaves, kept,
     async load(url) {
       if (url.includes("native-test")) {
         return {
@@ -169,7 +169,7 @@ function makeStubLoad({ onSnapshot } = {}) {
           gearTotals: () => ({}),
           activeGear: (gear) => gear,
           classSheets: async () => ({ anims: { idle: {} } }),
-          wornLook: async () => ({ stride: 12, anims: {} }),
+          wornLook: async (kit) => ({ stride: 12, anims: {}, sheets: new Set([kit.id + "/worn"]) }),
           plainLook: () => ({ stride: 12, anims: {} }),
           levelCards: () => [{ type: "skill", id: "fireball" }],
           weaponOf: () => null,
@@ -184,6 +184,8 @@ function makeStubLoad({ onSnapshot } = {}) {
             else b.skills.push({ id: card.id, level: 1 });
           },
           snapshot: (host) => onSnapshot ? onSnapshot(host) : makeValidHero(host.hero.kit.id, host.level, host.xp, host.build.skills[0]?.id || "fireball", host.build.skills[0]?.level || 1),
+          keepLooks: (list) => { kept.length = 0; kept.push(...list); },
+          idleLook: async (kit) => ({ stride: 9, sheets: new Set([kit.id + "/walk"]), anims: { RN: {} } }),
           label: (text) => ({ text, zIndex: 0, alpha: 1, visible: true, destroyed: false, position: { set() {} }, destroy() { this.destroyed = true; } }),
         };
       }
@@ -193,7 +195,7 @@ function makeStubLoad({ onSnapshot } = {}) {
 }
 
 const FAKE_NATIVE_SRC = `
-import{kitOf,newBuild,heroOf,loadBuild,replayHistory,gearTotals,activeGear,classSheets,wornLook,plainLook,levelCards,weaponOf,onlyPoints,bankPoints,placePoints,takeCard,snapshot,label}from"./native-test.js";
+import{kitOf,newBuild,heroOf,loadBuild,replayHistory,gearTotals,activeGear,classSheets,wornLook,plainLook,levelCards,weaponOf,onlyPoints,bankPoints,placePoints,takeCard,snapshot,label,keepLooks,idleLook}from"./native-test.js";
 class Dummy{
 async swapHero(e){let t=this.camp,n=kitOf(e)}
 a(){this.build=newBuild(this.kit,\`normal\`)}
@@ -204,6 +206,8 @@ e(){this.heroLook=c??plainLook(Object.keys(x))}
 f(){let n=()=>levelCards(t,this.world,e,weaponOf(this.world.player)),r=n();if(onlyPoints(r)){bankPoints(t),ok()&&this.autoPlace(()=>placePoints(t,this.world.player))}}
 g(){let x={pick:n=>{takeCard(t,this.world,r[n])},snapshot:()=>snapshot(this.runHost())}}
 h(){this.labels=n.map((e,t)=>{let i=label(e,t===0)})}
+i(){this.shadows.heroes=e.heroes.map(e=>e.view),keepLooks(i.filter(e=>!!e)),drop(this.heroLook)}
+j(){r=this.campLooks.get(n);return r||(r=idleLook(e,t),this.campLooks.set(n,r))}
 }
 `;
 
@@ -412,6 +416,29 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     assert.deepEqual([kept().level, kept().xp], [43, 200], "下一場從上次的等級繼續");
     actors.destroy();
     console.log("✔ 升級後的經驗每次都能寫回");
+  }
+
+  // 4c. 隊友與營地走動的外觀要登記成使用中：沒登記會被遊戲回收，還在畫面上就會讓整個遊戲停住（2026-12-27）
+  {
+    const { g, root } = makeGame({ mode: "sc" }), stub = makeStubLoad(), sheets = () => stub.kept.flatMap((x) => [...x.sheets]).sort();
+    g.save.heroes.barbarian = { kept: makeValidHero("barbarian", 40, 9000) }; g.save.heroes.druid = { kept: makeValidHero("druid", 40, 9000) };
+    let artReady; const slow = new Promise((r) => { artReady = r; }); g.classArt = { constructor: function SlowArt() { this.start = () => slow; } };
+    const actors = actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: stub.load });
+    const going = actors.assemble([{ cls: "barbarian" }, { cls: "druid" }], {});
+    for (let i = 0; i < 50 && !sheets().length; i++) await new Promise((r) => setTimeout(r, 2));
+    assert.deepEqual(sheets(), ["barbarian/worn"], "外觀一載入就要登記，不可等技能圖載完");
+    artReady(); assert.equal((await going).ok, true);
+    assert.deepEqual(sheets(), ["barbarian/worn", "druid/worn"], "出戰中的隊友都要登記");
+    actors.dismiss(); assert.deepEqual(sheets(), [], "收隊後要放開，不可一直佔記憶體");
+    // 營地：遊戲登記的角色要留著，走路動作另外加上
+    const hero = (cls) => ({ cls, x: 0, y: 0, idle: "NU", fire: { x: 0, y: 0 }, labels: [], look: { anims: {}, sheets: new Set([cls + "/camp"]) }, view: { destroyed: false, zIndex: 0, position: { set() {} } } });
+    g.camp = { heroes: [hero("barbarian"), hero("druid")], view: { obstacles: [], npcs: [], canWalk: () => true } }; Object.getPrototypeOf(g).updateCamp ||= function () {};
+    assert.equal(actors.startCamp({ mercs: false }), true);
+    for (let i = 0; i < 50 && sheets().length < 4; i++) await new Promise((r) => setTimeout(r, 2));
+    assert.deepEqual(sheets(), ["barbarian/camp", "barbarian/walk", "druid/camp", "druid/walk"], "營地角色的走路動作要登記");
+    actors.stopCamp(); assert.deepEqual(sheets(), ["barbarian/camp", "druid/camp"], "停止走動後只留遊戲自己的");
+    actors.destroy();
+    console.log("✔ 隊友與營地角色的外觀都登記成使用中，用完放開");
   }
 
   // 5. 專家模式不寫、主角職業不寫、格式不合不寫、線上拒用

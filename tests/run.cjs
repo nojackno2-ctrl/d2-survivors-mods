@@ -309,71 +309,57 @@ console.log("✔ 三個 mod 清單、save: shared、無精華設定、allowHardc
   console.log("✔ 頭目連戰（14 隻順序、休息倒數、獎勵與無限輪戰）通過");
 }
 
-// 5. 每日任務：同一天決定性相同、完成領獎、防重複領獎、換日重置與連續天數
+// 5. 每日任務：出題、進度、完成通知、獎勵排隊發放、不可重複領、換日與連續天數、平常不佔畫面
+const KEY = "d2mods:data:community.daily-quests";
+const pendingTests = [];
 {
-  const storageMap = new Map();
-  const g1 = makeFakeGame();
-  const env1 = makeEnv(g1, { dateMs: Date.parse("2026-12-26T10:00:00"), storageMap });
-  env1.loader.load([dailyQuests]);
-  const day1A = env1.storageMap.get("d2mods:data:community.daily-quests").state;
-  assert.equal(day1A.quests.length, 3);
-  env1.loader.destroy();
-
-  // 同日重新載入：必須產生完全相同任務
-  const env2 = makeEnv(g1, { dateMs: Date.parse("2026-12-26T22:00:00"), storageMap: new Map() });
-  env2.loader.load([dailyQuests]);
-  const day1B = env2.storageMap.get("d2mods:data:community.daily-quests").state;
-  assert.deepEqual(
-    day1B.quests.map((q) => ({ id: q.id, target: q.target })),
-    day1A.quests.map((q) => ({ id: q.id, target: q.target })),
-    "同一天重新產生應得到完全相同任務",
-  );
-  env2.loader.destroy();
-
-  // 模擬完成當日所有任務並領獎
-  const env3 = makeEnv(g1, { dateMs: Date.parse("2026-12-26T15:00:00"), storageMap });
-  env3.loader.load([dailyQuests]);
-  env3.loader.pump(100);
-  // 推高所有可能指標以完成全部 3 項
-  g1.world.kills = 10000;
-  g1.world.gold = 500000;
-  g1.world.time = 600;
-  g1.tierDone = true;
-  for (let i = 0; i < 10; i++) {
-    g1.world.boss = { kind: "andariel", name: "Andariel", life: 0, maxLife: 1000, dead: true };
-    env3.loader.pump(200 + i * 50);
+  // 隨便找一天，三個難度各抽到指定的任務
+  const pickDay = (want, best, from = "2026-12-26") => {
+    for (let n = 0; n < 4000; n++) {
+      const ms = Date.parse(from + "T10:00:00") + n * 86400000, g = makeFakeGame(); g.kit = { id: "sorceress" }; g.save.terror = { sorceress: { cleared: best } };
+      const env = makeEnv(g, { dateMs: ms }); env.loader.load([dailyQuests]); const st = env.storageMap.get(KEY).state; env.loader.destroy();
+      if (st.quests.map((q) => q.id).join() === want) return ms;
+    }
+    throw new Error("找不到題目 " + want);
+  };
+  const open = (ms, best, storageMap = new Map()) => {
+    const g = makeFakeGame(); g.kit = { id: "sorceress" }; g.save.terror = { sorceress: { cleared: best } }; g.state = "playing"; g.world.player.life = 100;
+    g.newWorld = () => { g.world = { ...makeFakeGame().world, gold: g.world.gold }; };
+    const env = makeEnv(g, { dateMs: ms, storageMap }); let clock = 0;
+    env.loader.load([dailyQuests]);
+    return { g, env, pump: (n = 1) => { for (let i = 0; i < n; i++) env.loader.pump(clock += 300); }, st: () => env.loader.diagnostics()["community.daily-quests"], disk: () => storageMap.get(KEY).state, storageMap };
+  };
+  const seen = new Set();
+  for (let n = 0; n < 60; n++) { // 同一天固定、三個難度都有、沒打過恐怖層就不出恐怖層題目
+    const ms = Date.parse("2027-01-01T10:00:00") + n * 86400000;
+    for (const best of [0, 100]) { const a = open(ms, best), b = open(ms, best), q = a.disk().quests; assert.deepEqual(q, b.disk().quests); assert.deepEqual(q.map((x) => x.tier), ["normal", "hard", "challenge"]); assert.equal(new Set(q.map((x) => x.id)).size >= 2, true); if (!best) assert.ok(q.every((x) => !x.tierPct), "沒打過恐怖層不可出恐怖層題目"); q.forEach((x) => seen.add(x.id)); a.env.loader.destroy(); b.env.loader.destroy(); }
   }
-  const doneDay1 = env3.storageMap.get("d2mods:data:community.daily-quests").state;
-  assert.equal(doneDay1.quests.every((q) => q.claimed), true, "3 項任務應全數完成並領獎");
-  assert.equal(doneDay1.bonusClaimed, true, "應領取全完成獎勵");
-  const goldAfterClaim = g1.world.gold;
-  assert.equal(g1.save.essences.length, 0, "每日任務不可再發放精華");
-  env3.loader.destroy();
+  assert.deepEqual([...seen].sort(), ["boss", "clear", "fast", "gold", "kill", "runKill", "streak"], "每種任務都會出現");
 
-  // 同日再次重開：不可重複領獎
-  const env4 = makeEnv(g1, { dateMs: Date.parse("2026-12-26T18:00:00"), storageMap });
-  env4.loader.load([dailyQuests]);
-  env4.loader.pump(100);
-  assert.equal(g1.world.gold, goldAfterClaim, "同日重開不可重複發金幣");
-  assert.equal(g1.save.essences.length, 0, "同日重開不可發精華");
-
-  // 隔日換日（2026-12-27）：產生新任務且連續天數 +1
-  env4.setDate(Date.parse("2026-12-27T09:00:00"));
-  env4.loader.pump(500);
-  const day2 = env4.storageMap.get("d2mods:data:community.daily-quests").state;
-  assert.equal(day2.date, "2026-12-27");
-  assert.equal(day2.streak, 1, "前一日全完成且隔日換日應連續天數 +1");
-  assert.equal(day2.bonusClaimed, false);
-  assert.equal(day2.quests.every((q) => q.progress === 0 && !q.claimed), true);
-
-  // 跳兩天（2026-12-29）：連續天數歸零
-  env4.setDate(Date.parse("2026-12-29T09:00:00"));
-  env4.loader.pump(600);
-  const day4 = env4.storageMap.get("d2mods:data:community.daily-quests").state;
-  assert.equal(day4.date, "2026-12-29");
-  assert.equal(day4.streak, 0, "跳過一天應重設連續天數");
-  env4.loader.destroy();
-  console.log("✔ 每日任務（同日決定性、換日、連續天數、防重複領獎）通過");
+  // 平常不佔畫面；完成時通知；難度要夠（99 級一場約四千隻，不可一場就全部做完）
+  const ms = pickDay("kill,runKill,streak", 100), t = open(ms, 100);
+  assert.equal(t.disk().quests[0].target >= 2000, true); t.pump(3); assert.equal(t.env.banners.length, 0, "沒完成任務時畫面上不可有東西");
+  const goldBefore = t.g.world.gold; t.g.world.kills = 50000; t.pump(2);
+  assert.deepEqual(t.st().quests.map((q) => q.done), [true, true, false]); assert.match(t.env.banners.join("\n"), /每日任務完成.*擊殺.*獎勵：.*金幣.*鑰/s, "要寫清楚完成什麼、拿到什麼");
+  assert.ok(t.g.world.gold - goldBefore >= 100000, "金幣直接入帳");
+  // 連勝：打贏累積，中途離開歸零
+  const next = (won) => { if (won) { t.g.won = { tier: 60 }; t.pump(2); } t.g.won = null; t.g.newWorld(); t.g.world.terror = { tier: 60 }; t.g.world.player.life = 100; t.g.world.time = 20; t.pump(1); t.g.world.time = 60; t.pump(2); };
+  t.g.world.terror = { tier: 60 }; next(false); next(true); next(true); assert.equal(t.st().quests[2].progress, 2); next(false); assert.equal(t.st().quests[2].progress, 0, "中途離開要重算");
+  t.g.world.terror.tier = 49; t.g.won = { tier: 49 }; t.pump(2); assert.equal(t.st().quests[2].progress, 0, "層數不夠不算");
+  for (let i = 0; i < 6; i++) next(true);
+  assert.equal(t.st().quests[2].done, true); assert.equal(t.disk().allDone, true); assert.equal(t.disk().streak, 1);
+  const saved = t.storageMap; t.env.loader.destroy();
+  // 同日重開不可再領；隔天連續天數保留，跳過一天歸零；還沒拿到的物品留著
+  const again = open(ms, 100, saved), gold = again.g.world.gold; again.g.world.kills = 99999; again.pump(3); assert.equal(again.g.world.gold, gold, "同一天不可重複領"); const waiting = again.st().pending; assert.ok(waiting > 0);
+  again.env.setDate(ms + 86400000); again.g.camp = {}; again.pump(1); assert.equal(again.disk().streak, 1); assert.equal(again.st().pending, waiting, "沒拿到的獎勵不可消失"); assert.ok(again.disk().quests.every((q) => !q.done && !q.progress));
+  again.env.setDate(ms + 3 * 86400000); again.pump(1); assert.equal(again.disk().streak, 0); again.env.loader.destroy();
+  // 限時任務：太慢不算
+  const fastDay = pickDay("gold,boss,fast", 100), f = open(fastDay, 100); f.g.world.terror = { tier: 60 }; f.g.newWorld(); f.g.world.terror = { tier: 60 }; f.pump(1); f.g.world.time = 400; f.pump(1); f.g.won = { tier: 60 }; f.pump(2); assert.equal(f.st().quests[2].done, false);
+  f.g.won = null; f.g.newWorld(); f.g.world.terror = { tier: 60 }; f.pump(1); f.g.world.time = 200; f.pump(1); f.g.won = { tier: 60 }; f.pump(2); assert.equal(f.st().quests[2].done, true);
+  f.env.loader.destroy();
+  // 舊版資料直接換成新題目
+  const old = open(ms, 100, new Map([[KEY, { state: { date: "2026-12-26", quests: [{ id: "kill", target: 100, progress: 100, claimed: true }], streak: 3, totalDone: 5 } }]])); assert.equal(old.disk().format, 2); assert.equal(old.disk().totalDone, 5); old.env.loader.destroy();
+  console.log("✔ 每日任務（出題、連勝、限時、通知、獎勵、換日與舊資料）通過");
 }
 
 // 6. 擬真遊戲回歸（重現 A/B/C/D）：10× 速、followWaves、events、actCleared、tierClock、同名頭目 uid、結算理由
@@ -735,7 +721,6 @@ console.log("✔ 回營地結算原因正確");
   env2.loader.pump(0);
   const recent = env2.banners.slice(-2).join("\n");
   assert.match(recent, /Endless Mode/, "無盡模式 en 應顯示英文");
-  assert.match(recent, /Daily Quests/, "每日任務 en 應顯示英文");
   env2.loader.destroy();
   console.log("✔ 雙語提示、頭目譯名與頭目連戰再開下一輪通過");
 }
