@@ -2,42 +2,54 @@
   "schema": 1,
   "specVersion": "0.2.0",
   "id": "community.boss-rush",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "authors": [
     "Community"
   ],
   "stage": "script",
   "save": "shared",
   "entry": "main.js",
-  "names": { "zh-TW": "頭目連戰", "en": "Boss Rush" },
-  "descriptions": { "zh-TW": "沒有小怪，依序挑戰 14 隻頭目，越後面越強。", "en": "No regular monsters. Fight 14 bosses in order, each stronger than the last." },
+  "names": {
+    "zh-TW": "頭目連戰",
+    "en": "Boss Rush"
+  },
+  "descriptions": {
+    "zh-TW": "一次上場 10 隻頭目，打完一波又一波，越後面越強。",
+    "en": "Ten bosses at once, wave after wave, each stronger than the last."
+  },
   "guide": {
     "zh-TW": [
-      "從營地傳送點的「Mod」進入頭目連戰，場上沒有小怪，依序挑戰 14 隻頭目。",
-      "順序從女伯爵、召喚師、尼拉塞克，到五大魔王，最後是超級頭目。",
-      "每打倒一隻休息 5 秒再出下一隻，越後面越強。",
-      "打完一輪有 8 秒撿掉落物，接著自動回營地，並發金幣獎勵。",
-      "記錄最高連勝、最快通關時間和最快擊倒的頭目。",
-      "可在設定調整輪數、休息時間和強度；輪數設 0 會一直打到陣亡。",
-      "自動戰鬥選「頭目連戰（mod）」會鎖定目前的頭目，打完回營補給再開下一輪。",
-      "不會推進主線或恐怖層，關掉 mod 後可以用同一份存檔玩原版。專家模式預設不開放。"
+      "從營地傳送點的「Mod」進入頭目連戰，場上沒有小怪。",
+      "每一波同時上場 10 隻頭目，從 14 種裡隨機抽，包含女伯爵、五大魔王和超級頭目，每一場的組合都不同。",
+      "全部打倒後休息 5 秒再來下一波，每一波都更強。預設 5 波，波數設 0 會一直打到陣亡。",
+      "每完成一波都發金幣，波次越高越多；全部打完再送一件高階獨特裝備，隨機屬性全部是最高值。",
+      "打完最後一波有 10 秒撿東西，接著自動回營地。",
+      "覺得太難或太簡單，可以在設定調整每波數量、頭目血量和每波變強的幅度。",
+      "自動戰鬥選「頭目連戰（mod）」會打最近的頭目並保持距離，打完回營補給再開下一場。",
+      "得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用同一份存檔玩原版。不會推進主線或恐怖層，專家模式預設不開放。"
     ],
     "en": [
-      "Enter from the \"Mod\" entry at the camp waypoint. No regular monsters: you face 14 bosses in order.",
-      "It starts with the Countess, the Summoner and Nihlathak, moves on to the five act bosses, and ends with the uber bosses.",
-      "You rest 5 seconds between bosses, and each one is stronger than the last.",
-      "After the last boss you have 8 seconds to loot, then return to camp with a gold reward.",
-      "Tracks best streak, fastest clear and fastest boss kill.",
-      "Rounds, rest time and scaling can be changed in the settings. Set rounds to 0 to fight until you die.",
-      "Auto battle has its own \"Boss Rush (mod)\" option that focuses the current boss, restocks at camp and starts again.",
-      "Campaign and Terror progress never change, and the same save works without the mod. Hardcore is off by default."
+      "Enter from the \"Mod\" entry at the camp waypoint. There are no regular monsters.",
+      "Each wave sends in 10 bosses at once, drawn at random from 14, including the Countess, the five act bosses and the uber bosses. Every run is different.",
+      "Defeat them all, rest 5 seconds, then face the next, stronger wave. The default is 5 waves; set it to 0 to fight until you die.",
+      "Every wave pays gold, more each time. Clearing the last one also drops a high-level unique item with perfect rolls.",
+      "You have 10 seconds to loot after the last wave, then you return to camp.",
+      "Too hard or too easy? Change the bosses per wave, boss life and wave growth in the settings.",
+      "Auto battle has its own \"Boss Rush (mod)\" option that fights the nearest boss while keeping its distance, then restocks and starts again.",
+      "Experience, levels, items and gold are saved, and the same save works without the mod. Campaign and Terror progress never change. Hardcore is off by default."
     ]
   },
   "waypoint": [
     {
       "id": "start",
-      "names": { "zh-TW": "頭目連戰", "en": "Boss Rush" },
-      "descriptions": { "zh-TW": "依序挑戰 14 隻頭目", "en": "Fight 14 bosses in order" },
+      "names": {
+        "zh-TW": "頭目連戰",
+        "en": "Boss Rush"
+      },
+      "descriptions": {
+        "zh-TW": "一次上場 10 隻頭目，打完一波又一波。",
+        "en": "Ten bosses at once, wave after wave."
+      },
       "base": {
         "kind": "terror"
       },
@@ -47,7 +59,9 @@
   "game": {
     "minBuild": "20261224.1",
     "maxBuild": "20261224.1",
-    "testedBuilds": ["20261224.1"]
+    "testedBuilds": [
+      "20261224.1"
+    ]
   },
   "declares": {
     "writes": [
@@ -82,15 +96,15 @@
         "en": "Boss Duel"
       },
       "descriptions": {
-        "zh-TW": "鎖定目前召喚的頭目；休息時間自動撿物並回到開闊處等待，打完一輪後回營地補給再開下一輪。",
-        "zh-CN": "锁定当前召唤的头目；休息时间自动捡物并回到开阔处等待，打完一轮后回营地补给再开下一轮。",
-        "en": "Locks onto the currently summoned boss, loots and repositions to open ground during rest intervals, and returns to camp between rounds."
+        "zh-TW": "打最近的頭目並保持距離；休息時撿東西並回到開闊處，打完回營補給再開下一場。",
+        "zh-CN": "打最近的头目并保持距离；休息时捡东西并回到开阔处，打完回营补给再开下一场。",
+        "en": "Fights the nearest boss while keeping its distance, loots between waves, and returns to camp to restock."
       },
       "base": "fixedTier",
       "settings": [
-        "rounds",
-        "restSec",
-        "clearLootSec"
+        "bossesPerWave",
+        "waves",
+        "restSec"
       ]
     }
   ],
@@ -168,94 +182,100 @@
   },
   "settings": [
     {
-      "key": "rounds",
+      "key": "bossesPerWave",
       "type": "number",
-      "default": 1,
+      "default": 10,
+      "min": 1,
+      "max": 20,
+      "names": {
+        "zh-TW": "每波同時上場的頭目數",
+        "en": "Bosses per wave"
+      }
+    },
+    {
+      "key": "waves",
+      "type": "number",
+      "default": 5,
       "min": 0,
       "max": 99,
-      "names": { "zh-TW": "打幾輪（0＝打到陣亡）", "en": "Rounds (0 = until you die)" }
+      "names": {
+        "zh-TW": "打幾波（0＝打到陣亡）",
+        "en": "Waves (0 = until you die)"
+      }
+    },
+    {
+      "key": "bossLife",
+      "type": "number",
+      "default": 100,
+      "min": 10,
+      "max": 1000,
+      "names": {
+        "zh-TW": "頭目血量（%）",
+        "en": "Boss life (%)"
+      }
+    },
+    {
+      "key": "waveGrowth",
+      "type": "number",
+      "default": 0.25,
+      "min": 0,
+      "max": 3,
+      "names": {
+        "zh-TW": "每波變強幅度（0.25＝血量多 25%）",
+        "en": "Growth per wave (0.25 = 25% more life)"
+      }
     },
     {
       "key": "restSec",
       "type": "number",
       "default": 5,
       "min": 3,
-      "max": 15,
-      "names": { "zh-TW": "頭目之間休息秒數", "en": "Rest between bosses (seconds)" }
+      "max": 30,
+      "names": {
+        "zh-TW": "每波之間休息秒數",
+        "en": "Rest between waves (seconds)"
+      }
     },
     {
       "key": "clearLootSec",
       "type": "number",
-      "default": 8,
-      "min": 0,
-      "max": 30,
-      "names": { "zh-TW": "打完撿裝秒數", "en": "Looting time at the end (seconds)" }
+      "default": 10,
+      "min": 3,
+      "max": 60,
+      "names": {
+        "zh-TW": "打完撿東西的秒數",
+        "en": "Looting time at the end (seconds)"
+      }
     },
     {
-      "key": "bossScalePerStep",
+      "key": "waveGold",
       "type": "number",
-      "default": 0.08,
-      "min": 0,
-      "max": 1,
-      "names": { "zh-TW": "每隻頭目變強幅度", "en": "Strength gain per boss" }
-    },
-    {
-      "key": "roundMult",
-      "type": "number",
-      "default": 1.25,
-      "min": 1,
-      "max": 5,
-      "names": { "zh-TW": "每輪強度倍率", "en": "Strength multiplier per round" }
-    },
-    {
-      "key": "roundGoldReward",
-      "type": "number",
-      "default": 150000,
+      "default": 60000,
       "min": 0,
       "max": 10000000,
-      "names": { "zh-TW": "每輪金幣獎勵", "en": "Gold reward per round" }
+      "names": {
+        "zh-TW": "每波金幣獎勵（乘上波次）",
+        "en": "Gold per wave (times the wave number)"
+      }
     },
     {
       "key": "showBanner",
       "type": "boolean",
       "default": true,
-      "names": { "zh-TW": "顯示玩法資訊", "en": "Show mode info" }
+      "names": {
+        "zh-TW": "顯示玩法資訊",
+        "en": "Show mode info"
+      }
     },
     {
       "key": "allowHardcore",
       "type": "boolean",
       "default": false,
-      "names": { "zh-TW": "允許專家角色使用", "en": "Allow hardcore characters" }
-    },
-    {
-      "key": "preferTraining",
-      "type": "boolean",
-      "default": true
-    },
-    {
-      "key": "clearMinions",
-      "type": "boolean",
-      "default": true
-    },
-    {
-      "key": "alignActStart",
-      "type": "boolean",
-      "default": true
-    },
-    {
-      "key": "applyBossScaling",
-      "type": "boolean",
-      "default": true
-    },
-    {
-      "key": "preserveOriginalDrops",
-      "type": "boolean",
-      "default": true
-    },
-    {
-      "key": "reportRestingHold",
-      "type": "boolean",
-      "default": true
+      "names": {
+        "zh-TW": "允許專家角色使用",
+        "en": "Allow hardcore characters"
+      }
     }
-  ]
+  ],
+  "minToolkit": "1.2.16"
 }

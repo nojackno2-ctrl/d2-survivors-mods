@@ -1,5 +1,6 @@
 // 純 Node 測試（使用假遊戲物件，不啟動遊戲）：node tests/run.cjs
 "use strict";
+const pendingTests = [];
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -244,74 +245,252 @@ console.log("✔ 三個 mod 清單、save: shared、無精華設定、allowHardc
   console.log("✔ 無盡模式（波次、曲線、頭目、獎勵、陣亡/離開結算、復原）通過");
 }
 
-// 4. 頭目連戰：14 隻順序、休息倒數、完成輪次獎勵、無限輪戰與停用復原
+// 4. 頭目連戰：每波 10 隻同時上場不重複、全滅後休息、倍率與血量%、無限波、失敗 25 次跳過、通關獎勵與結算/遷移
 {
+  const vm = require("node:vm");
+  const pumpWaveSpawn = (loader, baseMs, count = 10) => {
+    for (let i = 0; i < Math.ceil(count / 2); i++) loader.pump(baseMs + i * 20);
+  };
+  const livingBosses = (g) => g.world.enemies.filter((e) => !e.dead && e.rank !== "breakable");
+  const killAll = (g, bossList) => {
+    for (const b of bossList) { b.dead = true; b.life = 0; }
+  };
+
+  // (4a) 預設 5 波 × 10 隻：同時上場 10 隻且全部不同、全滅且休息滿才進下一波、每波 1.25 倍血量、金幣總和 900000、10 秒撿裝、ok:false 不中斷
   const g = makeFakeGame();
   const env = makeEnv(g);
   env.loader.load([bossRush]);
-  const expectedOrder = [
-    "corruptrogue3", "summoner", "nihlathakboss",
-    "andariel", "duriel", "mephisto", "diablo", "baalcrab",
-    "uberandariel", "uberduriel", "uberizual",
-    "ubermephisto", "uberdiablo", "uberbaal",
-  ];
-  for (let i = 0; i < expectedOrder.length; i++) {
-    env.loader.pump(i * 1000);
-    assert.equal(g._spawnedBosses.length, i + 1, `第 ${i + 1} 隻應已召喚`);
-    assert.equal(g._spawnedBosses[i].monster, expectedOrder[i], `順序 #${i + 1} 不符`);
-    // 擊殺頭目（第 1 隻 3 秒，其餘 10 秒）
-    g.world.time += i === 0 ? 3 : 10;
-    g.world.boss.dead = true;
-    g.world.boss.life = 0;
-    env.loader.pump(i * 1000 + 200);
-    if (i < expectedOrder.length - 1) {
-      assert.equal(env.loader.activeRunMode().resting, true, "擊殺後應進入休息狀態");
-      // 休息尚未結束不可召喚下一隻
+  let t = 0;
+  for (let w = 1; w <= 5; w++) {
+    pumpWaveSpawn(env.loader, t, w === 1 ? 10 : 12);
+    t += 200;
+    const waveAlive = livingBosses(g);
+    assert.equal(waveAlive.length, 10, `第 ${w} 波應同時有 10 隻頭目`);
+    assert.equal(new Set(waveAlive.map((b) => b.monster)).size, 10, `第 ${w} 波 10 隻頭目不可重複`);
+    const expectLife = Math.round(1000 * Math.pow(1.25, w - 1));
+    assert.ok(waveAlive.every((b) => b.maxLife === expectLife), `第 ${w} 波血量應為 ${expectLife}`);
+
+    // 只殺 9 隻不可進入休息或下一波
+    killAll(g, waveAlive.slice(0, 9));
+    g.world.time += 5;
+    env.loader.pump(t += 200);
+    assert.equal(env.loader.activeRunMode().resting, false, `第 ${w} 波還剩 1 隻不可進入休息`);
+    assert.equal(g._spawnedBosses.length, w * 10, `第 ${w} 波未全滅不可提早召喚下一波`);
+
+    // 殺掉最後 1 隻
+    killAll(g, waveAlive.slice(9));
+    g.world.time += 5;
+    env.loader.pump(t += 200);
+    assert.equal(env.loader.activeRunMode().resting, true, `第 ${w} 波全滅後應進入休息或撿裝`);
+    if (w < 5) {
+      // 休息 5 秒未滿不可進下一波
       g.world.time += 3;
-      env.loader.pump(i * 1000 + 400);
-      assert.equal(g._spawnedBosses.length, i + 1, "休息 5 秒未滿不可提早召喚");
-      // 滿 5 秒後進入下一隻
+      env.loader.pump(t += 200);
+      assert.equal(g._spawnedBosses.length, w * 10, "休息 5 秒未滿不可提早召喚下一波");
       g.world.time += 3;
+      t += 200;
     }
   }
-  // 第 14 隻死後進入 8 秒撿裝倒數：橫幅倒數、不出怪、resting: true，期間不離開
-  assert.equal(env.loader.activeRunMode().resting, true, "撿裝倒數期間應回報 resting: true");
-  assert.match(env.banners[env.banners.length - 1] || "", /撿取掉落物|loot/i, "應顯示撿裝倒數橫幅");
-  assert.equal(g.world.enemies.filter((e) => !e.dead).length, 0, "撿裝倒數期間不出怪");
-  g.world.time += 8;
-  env.loader.pump(15000);
+  // 第 5 波打完進入 10 秒撿裝倒數（假遊戲缺少原生道具函式，api.reward.item 會回 ok:false，不可報錯中斷）
+  assert.equal(env.loader.activeRunMode().resting, true, "通關後撿裝期間應回報 resting: true");
+  assert.match(env.banners[env.banners.length - 1] || "", /撿東西|loot/i, "應顯示撿裝倒數橫幅");
+  assert.equal(livingBosses(g).length, 0, "撿裝倒數期間不出怪");
+  g.world.time += 10;
+  env.loader.pump(t += 1000);
   const rec = env.storageMap.get("d2mods:data:community.boss-rush").record;
-  assert.equal(rec.roundsCleared, 1);
-  assert.equal(rec.bestStreak, 14);
-  assert.equal(rec.fastestBoss.name, "The Countess");
-  assert.equal(rec.fastestBoss.sec, 3);
-  assert.equal(g.world.gold, 150000);
+  assert.equal(rec.clears, 1);
+  assert.equal(rec.bestWave, 5);
+  assert.equal(rec.bestKills, 50);
+  assert.equal(typeof rec.bestClearSec, "number");
+  assert.equal(g.world.gold, 60000 * (1 + 2 + 3 + 4 + 5), "5 波金幣總和應為 900000");
   assert.equal(g.save.essences.length, 0, "頭目連戰不可再發放精華");
   env.loader.destroy();
 
-  // 無限輪戰（rounds: 0）：第 1 輪打完後應繼續第 2 輪並乘 1.25
-  const g2 = makeFakeGame();
-  const env2 = makeEnv(g2);
-  env2.loader.load([{ ...bossRush, settings: { rounds: 0, restSec: 3 } }]);
-  for (let i = 0; i < 14; i++) {
-    env2.loader.pump(i * 100);
-    g2.world.time += 5;
-    g2.world.boss.dead = true;
-    g2.world.boss.life = 0;
-    env2.loader.pump(i * 100 + 20);
-    g2.world.time += 4;
+  // (4b) api.reward.item 呼叫參數驗證：通關只呼叫一次 ("unique", { perfect: true, minLevel: 60 })，resolve ok:false 不中斷
+  {
+    let answer = null;
+    const rewardCalls = [];
+    const warns = [];
+    let finishCalls = 0;
+    const modCtx = vm.createContext({ Math, Date, console, Number, Map, Set, Array, Object, String, Promise });
+    vm.runInContext(bossRush.source.replace("export default", "globalThis.mod ="), modCtx);
+    const mod = modCtx.mod;
+    const store = new Map();
+    const fakeBosses = new Map();
+    let seq = 0;
+    let time = 0;
+    const settings = { bossesPerWave: 2, waves: 1, bossLife: 200, waveGrowth: 0.25, restSec: 3, clearLootSec: 5, waveGold: 1000, showBanner: true };
+    const api = {
+      lang: "zh-TW",
+      ctx: { elapsedSec: 0 },
+      storage: { get: (k, d) => (store.has(k) ? store.get(k) : d), set: (k, v) => store.set(k, JSON.parse(JSON.stringify(v))) },
+      settings: { get: (k) => settings[k] },
+      log: { info() {}, warn: (m) => warns.push(m) },
+      ui: { setBanner() {}, notice() {} },
+      onCleanup() {},
+      run: {
+        clearField() {},
+        holdActTime() {},
+        setProgress() {},
+        finishRun() { finishCalls++; return true; },
+      },
+      reward: {
+        gold() {},
+        item(kind, opts) {
+          rewardCalls.push([kind, opts]);
+          return new Promise((done) => { answer = done; });
+        },
+      },
+      director: {
+        spawnBoss(def) {
+          const uid = `b-${++seq}`;
+          const b = { uid, monster: def.monster, name: def.name, hpMult: def.hpMult, dead: false };
+          fakeBosses.set(uid, b);
+          return b;
+        },
+        findBoss: (uid) => fakeBosses.get(uid) || null,
+      },
+    };
+    mod.onLoad(api);
+    const mkCtx = (extra = {}) => ({ inRun: true, state: "playing", worldId: 1, elapsedSec: time, playerLife: 500, playerPos: { x: 0, y: 0 }, ...extra });
+    mod.onTick(0.2, mkCtx(), api);
+    assert.equal(fakeBosses.size, 2);
+    for (const b of fakeBosses.values()) assert.equal(b.hpMult, 2, "bossLife: 200 應讓 hpMult 為 2");
+    for (const b of fakeBosses.values()) b.dead = true;
+    time = 10;
+    mod.onTick(0.2, mkCtx(), api);
+    assert.equal(rewardCalls.length, 1, "通關應只呼叫一次 api.reward.item");
+    assert.equal(rewardCalls[0][0], "unique");
+    assert.deepEqual(JSON.parse(JSON.stringify(rewardCalls[0][1])), { perfect: true, minLevel: 60 });
+    const settleAll = () => new Promise((r) => setTimeout(r, 5));
+    pendingTests.push((async () => {
+      time = 60; mod.onTick(0.2, mkCtx(), api);
+      assert.equal(finishCalls, 0, "獎勵還沒產生完不可回營地");
+      assert.equal(rewardCalls.length, 1, "等待中不可重複要");
+      // 途中離場：遊戲回「戰鬥中才能發放」，記著下一場補發
+      answer({ ok: false, reason: "戰鬥中才能發放物品", retry: true }); await settleAll();
+      assert.equal(store.get("record").owed, 1, "沒拿到要記著");
+      mod.onTick(0.2, mkCtx({ inRun: false, state: "camp" }), api);
+      time = 0; for (const b of fakeBosses.values()) b.dead = true;
+      mod.onWorldStart(mkCtx({ worldId: 2 }), api); mod.onTick(0.2, mkCtx({ worldId: 2 }), api);
+      assert.equal(rewardCalls.length, 2, "下一場要補發");
+      answer({ ok: true, name: "x", perfect: true }); await settleAll();
+      assert.equal(store.get("record").owed, 0); mod.onTick(0.2, mkCtx({ worldId: 2 }), api); assert.equal(rewardCalls.length, 2, "補發只有一次");
+      // 真的發不出來：記警告，不擋住回營地
+      for (const b of fakeBosses.values()) b.dead = true;
+      time = 5; mod.onTick(0.2, mkCtx({ worldId: 2 }), api); assert.equal(rewardCalls.length, 3);
+      answer({ ok: false, reason: "no native item fn" }); await settleAll();
+      assert.ok(warns.some((w) => w.includes("通關獎勵發不出來")), "ok:false 應記錄警告且不拋錯");
+      time = 15; mod.onTick(0.2, mkCtx({ worldId: 2 }), api);
+      assert.equal(finishCalls, 1, "ok:false 不可阻止撿裝後 finishRun");
+      console.log("✔ 頭目連戰通關獎勵：等到拿到才回營地、提早離開下一場補發通過");
+    })());
   }
-  env2.loader.pump(5000); // 進入第 2 輪第 1 隻
-  assert.equal(g2._spawnedBosses.length, 15);
-  assert.equal(g2._spawnedBosses[14].monster, "corruptrogue3");
-  assert.equal(g2._spawnedBosses[14].maxLife, 1250, "第 2 輪第 1 隻應乘 1.25");
-  env2.loader.destroy();
-  console.log("✔ 頭目連戰（14 隻順序、休息倒數、獎勵與無限輪戰）通過");
+
+  // (4c) waves: 0 無限波：打完第 1 波後繼續第 2 波並套用 waveGrowth 與 bossLife%
+  {
+    const g2 = makeFakeGame();
+    const env2 = makeEnv(g2);
+    env2.loader.load([{ ...bossRush, settings: { bossesPerWave: 10, waves: 0, bossLife: 150, waveGrowth: 0.25, restSec: 3 } }]);
+    pumpWaveSpawn(env2.loader, 0, 10);
+    const w1 = livingBosses(g2);
+    assert.equal(w1.length, 10);
+    assert.ok(w1.every((b) => b.maxLife === 1500), "bossLife: 150 第 1 波血量應為 1500");
+    killAll(g2, w1);
+    g2.world.time += 5;
+    env2.loader.pump(1000);
+    g2.world.time += 4;
+    pumpWaveSpawn(env2.loader, 1200, 12);
+    const w2 = livingBosses(g2);
+    assert.equal(w2.length, 10, "waves: 0 應繼續出第 2 波");
+    assert.equal(g2._spawnedBosses.length, 20);
+    assert.ok(w2.every((b) => b.maxLife === Math.round(1000 * 1.25 * 1.5)), "第 2 波應乘 1.25 且套用 bossLife: 150%");
+    env2.loader.destroy();
+  }
+
+  // (4d) spawnBoss 連續失敗 25 次跳過一隻，該波仍能結束並發獎進入下一波
+  {
+    const g3 = makeFakeGame();
+    let failCount = 0;
+    const origBoss = g3.director.boss.bind(g3.director);
+    g3.director.boss = (w, monster, name, mods) => {
+      if (failCount < 25) { failCount++; return null; }
+      return origBoss(w, monster, name, mods);
+    };
+    const env3 = makeEnv(g3);
+    env3.loader.load([{ ...bossRush, settings: { bossesPerWave: 2, waves: 2, restSec: 3, waveGold: 1000 } }]);
+    for (let i = 0; i < 25; i++) env3.loader.pump(i * 10);
+    assert.equal(failCount, 25, "應重試滿 25 次");
+    assert.equal(g3._spawnedBosses.length, 1, "跳過失敗的那隻後應只召喚出剩下的 1 隻");
+    killAll(g3, livingBosses(g3));
+    g3.world.time += 2;
+    env3.loader.pump(1000);
+    assert.equal(g3.world.gold, 1000, "跳過一隻後全滅仍應結算該波金幣");
+    assert.equal(env3.loader.activeRunMode().resting, true, "該波應正常結束並進入休息");
+    env3.loader.destroy();
+  }
+
+  // (4e-0) 打完第 1 波、還在休息時離開：要算完成 1 波
+  {
+    const g = makeFakeGame(), env = makeEnv(g, { storageMap: new Map() });
+    env.loader.load([{ ...bossRush, settings: { bossesPerWave: 3, waves: 5, restSec: 5 } }]);
+    pumpWaveSpawn(env.loader, 0, 3); killAll(g, livingBosses(g)); g.world.time += 1; env.loader.pump(200);
+    assert.equal(env.loader.activeRunMode().resting, true);
+    g.state = "camp"; g.camp = {}; env.loader.pump(400);
+    const r = env.storageMap.get("d2mods:data:community.boss-rush").record; assert.equal(r.bestWave, 1, "休息中離開也要記完成的那一波"); assert.equal(r.bestKills, 3);
+  }
+  // (4e) 陣亡 / 離開 / 換局：各自結算一次，紀錄 bestWave、bestKills、clears 正確；舊紀錄遷移
+  {
+    const oldStore = new Map([["d2mods:data:community.boss-rush", { record: { bestStreak: 14, roundsCleared: 2 } }]]);
+    const g4 = makeFakeGame();
+    const env4 = makeEnv(g4, { storageMap: oldStore });
+    env4.loader.load([{ ...bossRush, settings: { bossesPerWave: 3, waves: 5, restSec: 3 } }]);
+    pumpWaveSpawn(env4.loader, 0, 3);
+    // 第 1 波全滅進第 2 波，再殺 1 隻後陣亡
+    killAll(g4, livingBosses(g4));
+    g4.world.time += 5;
+    env4.loader.pump(200);
+    g4.world.time += 4;
+    pumpWaveSpawn(env4.loader, 400, 5);
+    killAll(g4, livingBosses(g4).slice(0, 1));
+    g4.world.time += 2;
+    env4.loader.pump(600);
+    // 換局：只結算一次（完成 1 波、擊殺 4 隻）
+    g4.world = { ...g4.world, time: 100, actStart: 100, kills: 0, gold: 0, player: { ...g4.world.player, life: 500 }, enemies: [], corpses: [], boss: null };
+    env4.loader.pump(800);
+    let rec4 = env4.storageMap.get("d2mods:data:community.boss-rush").record;
+    assert.equal(rec4.bestWave, 1, "第 2 波換局應記完成 1 波");
+    assert.equal(rec4.bestKills, 14, "舊紀錄 bestStreak: 14 應遷移到 bestKills");
+    assert.equal(rec4.clears, 2, "舊紀錄 roundsCleared: 2 應遷移到 clears");
+
+    // 離開結算（未完成第 1 波）
+    pumpWaveSpawn(env4.loader, 900, 3);
+    g4.state = "camp";
+    g4.camp = {};
+    env4.loader.pump(1200);
+    rec4 = env4.storageMap.get("d2mods:data:community.boss-rush").record;
+    assert.equal(rec4.bestWave, 1);
+    assert.equal(rec4.clears, 2);
+
+    // 陣亡結算
+    g4.state = "playing";
+    g4.camp = null;
+    g4.world = { ...g4.world, time: 200, actStart: 200, player: { ...g4.world.player, life: 500 }, enemies: [], corpses: [], boss: null };
+    pumpWaveSpawn(env4.loader, 1300, 3);
+    g4.state = "dead";
+    g4.deathTime = 201;
+    g4.world.player.life = 0;
+    env4.loader.pump(1500);
+    rec4 = env4.storageMap.get("d2mods:data:community.boss-rush").record;
+    assert.equal(rec4.bestWave, 1);
+    assert.equal(rec4.clears, 2);
+    env4.loader.destroy();
+  }
+  console.log("✔ 頭目連戰（10 隻同場、休息、倍率/血量%、無限波、失敗跳過、獎勵與遷移）通過");
 }
 
 // 5. 每日任務：出題、進度、完成通知、獎勵排隊發放、不可重複領、換日與連續天數、平常不佔畫面
 const KEY = "d2mods:data:community.daily-quests";
-const pendingTests = [];
 {
   // 隨便找一天，三個難度各抽到指定的任務
   const pickDay = (want, best, from = "2026-12-26") => {
@@ -357,6 +536,24 @@ const pendingTests = [];
   const fastDay = pickDay("gold,boss,fast", 100), f = open(fastDay, 100); f.g.world.terror = { tier: 60 }; f.g.newWorld(); f.g.world.terror = { tier: 60 }; f.pump(1); f.g.world.time = 400; f.pump(1); f.g.won = { tier: 60 }; f.pump(2); assert.equal(f.st().quests[2].done, false);
   f.g.won = null; f.g.newWorld(); f.g.world.terror = { tier: 60 }; f.pump(1); f.g.world.time = 200; f.pump(1); f.g.won = { tier: 60 }; f.pump(2); assert.equal(f.st().quests[2].done, true);
   f.env.loader.destroy();
+  // 金幣＝恰西全部各升一級＋這個角色用最高層打 20 場的收益；用真的 mod 函式算，價格由工具包提供
+  {
+    const vm = require("node:vm"), src = readMod("daily-quests").source.replace("export default", "globalThis.mod ="), data = new Map(), given = [], notes = []; let form = null;
+    const ctxNow = { localDate: "2027-02-01", cls: "sorceress", terrorBest: 100, level: 99, goldGain: 5, worldId: 1, inRun: false, state: "camp", kills: 0, goldTotal: 0, elapsedSec: 0, terrorTier: 0, tierDone: false, training: false, playerLife: 1 };
+    const api = { get ctx() { return { ...ctxNow }; }, lang: "zh-TW", settings: { get: (k) => (k === "difficulty" ? 100 : false) }, storage: { get: (k) => data.get(k) ?? null, set: (k, v) => data.set(k, JSON.parse(JSON.stringify(v))) }, log: { info() {}, warn() {} }, onCleanup() {}, translate: (k, f) => f,
+      reward: { gold: (n) => { given.push(n); ctxNow.goldTotal += n; return { ok: true, added: n }; }, item: async () => ({ ok: true, name: "x" }), upgradeCost: async () => 40000000 }, ui: { setMenuButton: (_l, f) => { form = f; }, notice() {}, setBanner() {}, openForm: (s) => notes.push(s.note) } };
+    const box = vm.createContext({ Math, Date, Promise, JSON, Map, Set, console }); vm.runInContext(src, box); const wait = () => new Promise((r) => setTimeout(r, 5)), mod = box.mod, st = () => data.get("state"), total = () => st().quests.reduce((a, q) => a + q.reward.gold, 0);
+    pendingTests.push((async () => {
+      mod.onLoad(api); await wait(); assert.equal(total(), 40000000, "還沒有收益紀錄時先給升級費用"); assert.equal(JSON.stringify(st()).includes("codex"), false);
+      form(); assert.match(notes.at(-1), /恰西全部屬性各升一級 40,000,000/); assert.match(notes.at(-1), /打贏一場恐怖層後/); assert.doesNotMatch(notes.at(-1), /法典/);
+      // 打贏一場恐怖 40 層拿 62,000：基礎＝62000/(5+1.2)＝10000；最高 100 層＝10000×(5+1.8)＝68,000／場，20 場 1,360,000
+      Object.assign(ctxNow, { inRun: true, state: "playing", worldId: 2, terrorTier: 40 }); mod.onWorldStart(api.ctx, api); mod.onTick(0.2, api.ctx, api); ctxNow.goldTotal += 62000; ctxNow.elapsedSec = 200; mod.onTick(0.2, api.ctx, api); ctxNow.tierDone = true; mod.onTick(0.2, api.ctx, api); await wait(); mod.onTick(0.2, api.ctx, api);
+      const open = st().quests.filter((q) => !q.done); assert.ok(open.length); for (const q of open) assert.ok(Math.abs(q.reward.gold - 41360000 * { normal: 0.2, hard: 0.3, challenge: 0.5 }[q.tier]) <= 2000); form(); assert.equal(total(), 41360000, "三題加起來剛好等於總額"); assert.match(notes.at(-1), /今天的金幣共 41,360,000/); assert.match(notes.at(-1), /打 20 場恐怖 100 層 1,360,000/);
+      const locked = JSON.stringify(st().price); ctxNow.tierDone = false; Object.assign(ctxNow, { worldId: 3 }); mod.onWorldStart(api.ctx, api); mod.onTick(0.2, api.ctx, api); ctxNow.goldTotal += 900000; mod.onTick(0.2, api.ctx, api); ctxNow.tierDone = true; mod.onTick(0.2, api.ctx, api); await wait(); assert.equal(JSON.stringify(st().price), locked, "當天的金額固定下來，不可一直變");
+      ctxNow.localDate = "2027-02-02"; ctxNow.tierDone = false; mod.onTick(0.2, api.ctx, api); await wait(); assert.ok(st().price.income > 1360000, "收益紀錄跨日保留"); assert.equal(st().quests.every((q) => !q.done), true); mod.onUnload(api);
+      console.log("✔ 每日任務金幣（升級費用＋20 場最高層收益）通過");
+    })());
+  }
   // 舊版資料直接換成新題目
   const old = open(ms, 100, new Map([[KEY, { state: { date: "2026-12-26", quests: [{ id: "kill", target: 100, progress: 100, claimed: true }], streak: 3, totalDone: 5 } }]])); assert.equal(old.disk().format, 2); assert.equal(old.disk().totalDone, 5); old.env.loader.destroy();
   console.log("✔ 每日任務（出題、連勝、限時、通知、獎勵、換日與舊資料）通過");
@@ -536,22 +733,22 @@ function makeRealisticGame({ speed = 10, terrorTier = 100 } = {}) {
   return new FakeGame();
 }
 
-// 6a. 問題 A & C：頭目連戰 — 幕時間停住、無原生怪與事件、world.boss 被覆蓋與同名原生頭目死亡不誤認、打完 14 隻才通關離場
+// 6a. 問題 A & C：頭目連戰 — 幕時間停住、無原生怪與事件、world.boss 被覆蓋與同名原生頭目死亡不誤認、打完 5 波才通關離場
 {
   const g = makeRealisticGame({ speed: 10, terrorTier: 100 });
   const env = makeEnv(g);
   env.loader.load([bossRush]);
-  env.loader.pump(0);
-  // 跑 120 秒（10× 速）並模擬擊殺數推進：不應觸發原生事件或幕首領，場上只有我們召喚的那一隻頭目
+  for (let i = 0; i < 5; i++) env.loader.pump(i * 20);
+  // 跑 120 秒（10× 速）並模擬擊殺數推進：不應觸發原生事件或幕首領，場上只有我們召喚的 10 隻頭目
   g.world.kills = 120;
   for (let i = 0; i < 12; i++) g.tick(10);
   env.loader.pump(200);
   assert.ok(g.world.time - g.world.actStart < 60, `頭目連戰幕時間不應前進到換幕：${g.world.time - g.world.actStart}`);
   assert.equal(g.director.firedEvents.length, 0, "頭目連戰不可觸發原生具名事件");
   assert.equal(g.director.bossSpawned, false, "頭目連戰不可觸發 360 秒幕首領");
-  assert.equal(g.clearing, null, "頭目連戰未打完 14 隻前不可通關離場");
+  assert.equal(g.clearing, null, "頭目連戰未打完 5 波前不可通關離場");
   const living = g.world.enemies.filter((e) => !e.dead && e.rank !== "breakable");
-  assert.equal(living.length, 1, `頭目連戰場上應只有自己召喚的頭目（目前 ${living.length}）`);
+  assert.equal(living.length, 10, `頭目連戰場上應只有自己召喚的 10 隻頭目（目前 ${living.length}）`);
 
   // 模擬同名原生頭目被塞進 world.boss 並死掉 → 不可誤認！
   const ourBoss = living[0];
@@ -561,30 +758,37 @@ function makeRealisticGame({ speed = 10, terrorTier = 100 } = {}) {
   g.killEnemy(fakeNativeSameName);
   env.loader.pump(400);
   assert.equal(env.loader.activeRunMode().resting, false, "原生同名頭目死亡不可被誤認進入休息");
+  assert.equal(env.loader.diagnostics()["community.boss-rush"].kills, 0, "原生同名頭目死亡不可計入擊殺數");
 
-  // 殺死真正的頭目（第 1..14 隻），中間第 4..13 隻含 actBoss/organ 也不可觸發通關
-  for (let idx = 0; idx < 14; idx++) {
+  // 依序打完 5 波，每波 10 隻（含 actBoss/organ）皆不可提前觸發通關
+  for (let w = 1; w <= 5; w++) {
+    if (w > 1) {
+      for (let i = 0; i < 6; i++) env.loader.pump(w * 2000 + i * 20);
+    }
     const alive = g.world.enemies.filter((e) => !e.dead && e.rank !== "breakable" && e !== fakeNativeSameName);
-    assert.ok(alive.length >= 1, `第 ${idx + 1} 隻頭目應在場上`);
-    const cur = alive[alive.length - 1];
-    g.killEnemy(cur);
+    assert.equal(alive.length, 10, `第 ${w} 波應有 10 隻頭目在場上`);
+    for (const cur of alive) g.killEnemy(cur);
     g.tick(1);
-    env.loader.pump(1000 + idx * 1000);
-    if (idx < 13) {
-      assert.equal(g.clearing, null, `第 ${idx + 1} 隻死後不可提前通關離場`);
-      assert.equal(env.loader.activeRunMode().resting, true, `第 ${idx + 1} 隻死後應休息`);
+    env.loader.pump(w * 2000 + 500);
+    if (w < 5) {
+      assert.equal(g.clearing, null, `第 ${w} 波後不可提前通關離場`);
+      assert.equal(env.loader.activeRunMode().resting, true, `第 ${w} 波後應休息`);
       const restLiving = g.world.enemies.filter((e) => !e.dead && e.rank !== "breakable");
       assert.equal(restLiving.length, 0, "休息期間全場應清空");
       g.world.time += 6;
-      env.loader.pump(1500 + idx * 1000);
+      env.loader.pump(w * 2000 + 800);
     }
   }
-  assert.equal(env.storageMap.get("d2mods:data:community.boss-rush").record.roundsCleared, 1);
-  assert.equal(env.loader.activeRunMode().resting, true, "打完 14 隻後應先進入 8 秒撿裝倒數");
-  assert.equal(g.leaveRunCalls || 0, 0, "8 秒未滿前不可離場");
-  g.world.time += 8;
-  env.loader.pump(20000);
-  assert.equal(g.leaveRunCalls, 1, "8 秒撿裝倒數結束後應走 leaveRun 回營地");
+  const recA = env.storageMap.get("d2mods:data:community.boss-rush").record;
+  assert.equal(recA.clears, 1);
+  assert.equal(recA.bestWave, 5);
+  assert.equal(recA.bestKills, 50);
+  assert.equal(env.loader.activeRunMode().resting, true, "打完 5 波後應先進入 10 秒撿裝倒數");
+  assert.equal(g.leaveRunCalls || 0, 0, "10 秒未滿前不可離場");
+  g.world.time += 10;
+  pendingTests.push((async () => {
+  for (let n = 0; n < 100 && !g.leaveRunCalls; n++) { env.loader.pump(20000 + n * 200); await new Promise((r) => setTimeout(r, 5)); } // 獎勵是非同步的，有結果才回營地
+  assert.equal(g.leaveRunCalls, 1, "10 秒撿裝倒數結束後應走 leaveRun 回營地");
   assert.equal(g.state, "camp");
   assert.equal(g.actClearedCalls, 0, "不可呼叫 actCleared");
   assert.equal(g.bossFellCalls || 0, 0, "不可呼叫 bossFell");
@@ -593,7 +797,8 @@ function makeRealisticGame({ speed = 10, terrorTier = 100 } = {}) {
   assert.equal(g.leaveTierCalls || 0, 0, "不可呼叫 leaveTier");
   assert.equal(g.clearing, null, "不可建立 clearing");
   env.loader.destroy();
-  console.log("✔ 擬真頭目連戰（A/C：停時、清場、uid、8 秒撿裝、不記通關離場）通過");
+  console.log("✔ 擬真頭目連戰（A/C：停時、清場、uid、10 秒撿裝、不記通關離場）通過");
+  })());
 }
 
 // 6b. 問題 B：無盡模式 — 不換幕不通關、時間在 30..330 循環、原生＋增援怪量 60->200、全域新敵人只套一次倍率、每 5 波頭目
@@ -669,50 +874,60 @@ for (const [mod, key] of [[endless, "endless-mode"], [bossRush, "boss-rush"]]) {
   g.state = "camp"; g.camp = {}; g.world = { ...played, time: 0, enemies: [], player: { ...played.player } };
   env.loader.pump(400);
   const lines = (env.root._logs || []).join("\n");
-  assert.match(lines, /\/ left[）)]/, key + " 要記成玩家離開：" + lines.slice(-300)); assert.doesNotMatch(lines, /worldChanged/);
+  if (key === "boss-rush") {
+    assert.match(lines, /頭目連戰結算（離開）/, key + " 要記成離開：" + lines.slice(-300));
+    assert.doesNotMatch(lines, /換局|worldChanged/);
+  } else {
+    assert.match(lines, /\/ left[）)]/, key + " 要記成玩家離開：" + lines.slice(-300));
+    assert.doesNotMatch(lines, /worldChanged/);
+  }
   env.loader.destroy();
 }
 console.log("✔ 回營地結算原因正確");
 
-// 7. 雙語提示（zh-TW / zh-CN 中文、en/ja 英文）與頭目譯名、頭目連戰通關後重開下一輪
+// 7. 雙語提示（zh-TW / zh-CN 中文、en/ja 英文）與頭目連戰通關後重開下一輪
 {
   const g = makeRealisticGame({ speed: 10, terrorTier: 100 });
   const env = makeEnv(g);
   env.root.__d2uiLang = "zh-TW";
   env.loader.load([bossRush]);
-  env.loader.pump(0);
+  for (let i = 0; i < 5; i++) env.loader.pump(i * 20);
   const lastBanner = () => env.banners[env.banners.length - 1] || "";
-  assert.match(lastBanner(), /女伯爵/, "zh-TW 應顯示官方頭目譯名女伯爵");
+  assert.match(lastBanner(), /頭目連戰｜第 1\/5 波，剩 10 隻頭目/, "zh-TW 應顯示繁中橫幅");
   env.root.__d2uiLang = "en";
-  env.loader.pump(100);
-  assert.match(lastBanner(), /The Countess/, "en 應顯示英文頭目名");
-  assert.match(lastBanner(), /Boss Rush/, "en 應顯示英文提示");
-  env.root.__d2uiLang = "ja";
   env.loader.pump(200);
-  assert.match(lastBanner(), /Boss Rush/, "非中文語系應顯示英文提示");
-  env.root.__d2uiLang = "zh-CN";
+  assert.match(lastBanner(), /Boss Rush｜Wave 1\/5, 10 boss\(es\) left/, "en 應顯示英文橫幅");
+  env.root.__d2uiLang = "ja";
   env.loader.pump(300);
-  assert.match(lastBanner(), /头目连战/, "zh-CN 應顯示簡中提示");
+  assert.match(lastBanner(), /Boss Rush｜Wave 1\/5, 10 boss\(es\) left/, "非中文語系應顯示英文橫幅");
+  env.root.__d2uiLang = "zh-CN";
+  env.loader.pump(400);
+  assert.match(lastBanner(), /头目连战｜第 1\/5 波，剩 10 只头目/, "zh-CN 應顯示簡中橫幅");
 
-  // 模擬打完 14 隻後先進入 8 秒撿裝倒數，再以 leaveRun 回營地，接著換新 world 應能開啟第二輪
-  for (let idx = 0; idx < 14; idx++) {
+  // 模擬打完 5 波後先進入 10 秒撿裝倒數，再以 leaveRun 回營地，接著換新 world 應能開啟下一場
+  for (let w = 1; w <= 5; w++) {
+    if (w > 1) {
+      for (let i = 0; i < 6; i++) env.loader.pump(w * 2000 + i * 20);
+    }
     const alive = g.world.enemies.filter((e) => !e.dead && e.rank !== "breakable");
-    g.killEnemy(alive[alive.length - 1]);
+    for (const cur of alive) g.killEnemy(cur);
     g.tick(1);
-    env.loader.pump(1000 + idx * 1000);
-    if (idx < 13) { g.world.time += 6; env.loader.pump(1500 + idx * 1000); }
+    env.loader.pump(w * 2000 + 500);
+    if (w < 5) { g.world.time += 6; env.loader.pump(w * 2000 + 800); }
   }
   assert.equal(env.loader.activeRunMode().resting, true);
-  g.world.time += 8;
-  env.loader.pump(16000);
-  assert.equal(g.leaveRunCalls, 1, "頭目連戰打完並等 8 秒後應走 leaveRun 回營地");
+  g.world.time += 10;
+  pendingTests.push((async () => {
+  for (let n = 0; n < 100 && !g.leaveRunCalls; n++) { env.loader.pump(16000 + n * 20); await new Promise((r) => setTimeout(r, 5)); }
+  assert.equal(g.leaveRunCalls, 1, "頭目連戰打完並等 10 秒後應走 leaveRun 回營地");
   assert.equal(g.clearing, null, "不可進入 clearing 通關畫面");
   assert.equal(g.actClearedCalls, 0);
   g.newWorld(2000);
-  env.loader.pump(20000);
-  assert.equal(env.loader.activeRunMode().wave, 1, "回營／重開後應自動開下一輪");
-  assert.ok(g.world.enemies.some((e) => !e.dead && e.monster === "corruptrogue3"), "新一輪應從第 1 隻頭目重新開始");
+  for (let i = 0; i < 5; i++) env.loader.pump(20000 + i * 20);
+  assert.equal(env.loader.diagnostics()["community.boss-rush"].wave, 1, "回營／重開後應自動開新的一場第 1 波");
+  assert.equal(g.world.enemies.filter((e) => !e.dead && e.rank !== "breakable").length, 10, "新一場應重新上場 10 隻頭目");
   env.loader.destroy();
+  })());
 
   const g2 = makeRealisticGame({ speed: 10, terrorTier: 100 });
   const env2 = makeEnv(g2);
@@ -807,22 +1022,23 @@ console.log("✔ 回營地結算原因正確");
   assert.ok(envA.loader.exportData().rev > 0, "exportData().rev 應大於 0");
   envA.loader.destroy();
 
-  // (b) 頭目連戰（完整 14 隻 + 8 秒撿裝 + 不記通關離場）
+  // (b) 頭目連戰（完整 5 波 × 10 隻 + 10 秒撿裝 + 不記通關離場）
   const gB = makeRealisticGame({ speed: 10, terrorTier: 100 });
   gB.save = makeFullSave();
   const saveBeforeB = JSON.parse(JSON.stringify(gB.save));
   const envB = makeSharedCheckEnv(gB);
   envB.loader.load([{ ...bossRush, data: {} }]);
-  envB.loader.pump(0);
-  for (let idx = 0; idx < 14; idx++) {
+  for (let w = 1; w <= 5; w++) {
+    for (let i = 0; i < (w === 1 ? 5 : 6); i++) envB.loader.pump(w * 2000 + i * 20);
     const alive = gB.world.enemies.filter((e) => !e.dead && e.rank !== "breakable");
-    gB.killEnemy(alive[alive.length - 1]);
+    for (const cur of alive) gB.killEnemy(cur);
     gB.tick(1);
-    envB.loader.pump(1000 + idx * 1000);
-    if (idx < 13) { gB.world.time += 6; envB.loader.pump(1500 + idx * 1000); }
+    envB.loader.pump(w * 2000 + 500);
+    if (w < 5) { gB.world.time += 6; envB.loader.pump(w * 2000 + 800); }
   }
-  gB.world.time += 8;
-  envB.loader.pump(20000);
+  gB.world.time += 10;
+  pendingTests.push((async () => {
+  for (let n = 0; n < 100 && !gB.leaveRunCalls; n++) { envB.loader.pump(20000 + n * 20); await new Promise((r) => setTimeout(r, 5)); }
   assert.equal(gB.leaveRunCalls, 1);
   assert.equal(gB.actClearedCalls, 0);
   assert.equal(gB.bossFellCalls || 0, 0);
@@ -843,6 +1059,7 @@ console.log("✔ 回營地結算原因正確");
   assert.equal(jsonB.includes("community."), false, "存檔不可含 community.");
   assert.equal(envB.ls.size, 0, "有 data 欄位時 localStorage 不可新增任何鍵");
   envB.loader.destroy();
+  })());
 
   // (c) 專家模式預設不啟動無盡與頭目連戰，每日任務不受影響
   const gHC = makeRealisticGame({ speed: 10, terrorTier: 100 });
@@ -868,7 +1085,7 @@ console.log("✔ 回營地結算原因正確");
   assert.equal(bossRush.manifest.autoModes?.length, 1);
   assert.equal(bossRush.manifest.autoModes[0].id, "duel");
   assert.equal(bossRush.manifest.autoModes[0].base, "fixedTier");
-  assert.deepEqual(bossRush.manifest.autoModes[0].settings, ["rounds", "restSec", "clearLootSec"]);
+  assert.deepEqual(bossRush.manifest.autoModes[0].settings, ["bossesPerWave", "waves", "restSec"]);
 
   assert.equal(dailyQuests.manifest.autoModes, undefined, "每日任務不可宣告 autoModes"); assert.equal(dailyQuests.manifest.kind, "feature");
 
@@ -952,42 +1169,48 @@ console.log("✔ 回營地結算原因正確");
   });
   const setClockB = (ms) => { envB._clock = ms; };
   setClockB(0);
-  loaderB.load([{ ...bossRush, data: {}, settings: { rounds: 1, restSec: 5, clearLootSec: 8 } }]);
+  loaderB.load([{ ...bossRush, data: {}, settings: { bossesPerWave: 2, waves: 2, restSec: 5, clearLootSec: 10 } }]);
   loaderB.pump(0);
-  // 召喚第 1 隻頭目並賦予座標，即使 world.boss 被覆蓋也鎖定召喚頭目
-  const summoned = gB._spawnedBosses[0];
-  summoned.x = 400;
-  summoned.y = 500;
-  gB.world.boss = { kind: "zombie", rank: "boss", x: 1, y: 1, life: 100, maxLife: 100, dead: false };
+  // 同時有兩隻召喚頭目，且 world.boss 被原生頭目覆蓋 → 應鎖定離自己最近的活著的召喚頭目並 keepDistance: 260
+  const [farBoss, nearBoss] = gB._spawnedBosses;
+  farBoss.x = 800; farBoss.y = 900;
+  nearBoss.x = 120; nearBoss.y = 140;
+  gB.world.boss = { kind: "zombie", rank: "boss", x: 12, y: 34, life: 100, maxLife: 100, dead: false };
   setClockB(100);
   const dBoss = loaderB.planAutoMode("community.boss-rush/duel");
-  assert.deepEqual(dBoss.goal, { x: 400, y: 500 }, "duel 應鎖定目前召喚的頭目座標");
+  assert.deepEqual(dBoss.goal, { x: 120, y: 140 }, "duel 應鎖定離自己最近的召喚頭目");
+  assert.equal(dBoss.keepDistance, 260, "duel 應保持距離 260");
 
-  // 擊殺頭目進入 5 秒休息：前段撿物，後段回到開闊處等待
-  summoned.dead = true;
-  summoned.life = 0;
-  loaderB.pump(200);
+  // 殺掉較近的那隻後，應改鎖定剩下那隻
+  nearBoss.dead = true;
+  nearBoss.life = 0;
   setClockB(400);
+  const dNextBoss = loaderB.planAutoMode("community.boss-rush/duel");
+  assert.deepEqual(dNextBoss.goal, { x: 800, y: 900 }, "duel 應改鎖定剩下的活著的召喚頭目");
+  assert.equal(dNextBoss.keepDistance, 260);
+
+  // 全滅進入 5 秒休息：前段撿物，後段回到開闊處等待
+  farBoss.dead = true;
+  farBoss.life = 0;
+  loaderB.pump(500);
+  setClockB(700);
   const dRestLoot = loaderB.planAutoMode("community.boss-rush/duel");
   assert.equal(dRestLoot.goal, "loot", "休息前段應撿東西");
 
   gB.world.time += 4; // 剩 1 秒
-  setClockB(700);
+  setClockB(1000);
   const dRestWait = loaderB.planAutoMode("community.boss-rush/duel");
   assert.deepEqual(dRestWait.goal, { x: 12, y: 34 }, "休息後段應回到開闊處等待");
 
-  // 打完 14 隻進入 8 秒撿裝：plan 回 loot
-  for (let idx = 1; idx < 14; idx++) {
-    gB.world.time += 6;
-    loaderB.pump(1000 + idx * 100);
-    const cur = gB._spawnedBosses[idx];
-    cur.dead = true;
-    cur.life = 0;
-    loaderB.pump(1050 + idx * 100);
-  }
+  // 打完第 2 波進入 10 秒撿裝：plan 回 loot
+  gB.world.time += 2;
+  loaderB.pump(1200);
+  loaderB.pump(1300);
+  for (const cur of gB._spawnedBosses.slice(2)) { cur.dead = true; cur.life = 0; }
+  loaderB.pump(1400);
   setClockB(5000);
   const dFinalLoot = loaderB.planAutoMode("community.boss-rush/duel");
-  assert.equal(dFinalLoot.goal, "loot", "打完一輪撿裝期間應回 loot");
+  assert.equal(dFinalLoot.goal, "loot", "打完所有波次撿裝期間應回 loot");
   loaderB.destroy();
   console.log("✔ 無盡 survive 與頭目 duel 專屬模式決策表通過");
 }
@@ -1028,20 +1251,27 @@ console.log("✔ 回營地結算原因正確");
 {
   const vm = require("node:vm"), src = readMod("party").source.replace("export default", "globalThis.setCrew = (x) => { crew = x; }; globalThis.mod =");
   const ctx = vm.createContext({ Math, Date, console }); vm.runInContext(src, ctx);
-  const scales = [], kept = { get: () => null, set() {} };
+  const scales = [], counts = [], kept = { get: () => null, set() {} };
   const panelGame = { state: "playing", camp: null, world: {}, hud: {} };
   const api = {
     game: { raw: () => panelGame, wrap: (o, k, make) => { const old = o[k]; o[k] = make(old); return { restore() { o[k] = old; } }; } },
-    storage: kept, settings: { get: (k) => ({ enemyLifePerMate: 0.5, enemyDamagePerMate: 0.0625, normalXpShare: 0.5 })[k] }, log: { info() {}, warn() {} }, ui: { setBanner() {}, setBannerLeft() {} }, onCleanup() {},
+    storage: kept, settings: { get: (k) => ({ enemyLifePerMate: 0.5, enemyDamagePerMate: 0.0625, enemyCountPerMate: 0.1, normalXpShare: 0.5 })[k] }, log: { info() {}, warn() {} }, ui: { setBanner() {}, setBannerLeft() {} }, onCleanup() {},
     party: { roster: () => [{ cls: "paladin", level: 9 }], assemble: async () => ({ ok: true, members: ["paladin"] }), status: () => ({ members: [] }), say() {}, dismiss() {}, stopCamp() {} },
-    run: { setEnemyScale: (x) => scales.push(x) },
+    run: { setEnemyScale: (x) => scales.push(x), setSpawnScale: (x) => counts.push(x) },
   };
   const at = (state, worldId = 1) => ({ state, worldId, inRun: ["playing", "levelUp", "paused"].includes(state), playerLifeRatio: 1 });
   ctx.setCrew(api.party);
-  ctx.mod.onWorldStart(at("playing"), api); assert.equal(scales.at(-1).hpMult, 1.5);
+  let here = 0; api.party.status = () => ({ members: Array.from({ length: here }, () => ({ cls: "paladin", level: 9, life: 1, maxLife: 1, down: null })) }); let world = 1; Object.defineProperty(api, "ctx", { get: () => ({ worldId: world }) });
+  const step = (state = "playing") => ctx.mod.onTick(0.2, at(state, world), api);
+  // 隊友真的到場才增強，來幾個算幾個；第一場有、直接重刷的第二場沒有，就要復原（2026-12-27 使用者要求）
+  ctx.mod.onWorldStart(at("playing"), api); step(); assert.equal(scales.at(-1), null, "還在集合時不可先增強");
+  here = 3; step(); assert.equal(scales.at(-1).hpMult, 2.5); assert.equal(scales.at(-1).live, true); here = 7; step(); assert.equal(scales.at(-1).hpMult, 4.5); assert.equal(+counts.at(-1).toFixed(2), 1.7, "七名隊友，怪物多 70%");
+  world = 2; here = 0; ctx.mod.onWorldStart(at("playing", 2), api); assert.equal(scales.at(-1), null, "第二場一開始就要復原"); assert.equal(counts.at(-1), null, "數量也要復原"); for (let i = 0; i < 5; i++) step(); assert.equal(scales.at(-1), null);
+  here = 2; step(); assert.equal(scales.at(-1).hpMult, 2); here = 0; step(); assert.equal(scales.at(-1), null, "中途解散要復原");
+  world = 1; here = 1; ctx.mod.onWorldStart(at("playing"), api); step(); assert.equal(scales.at(-1).hpMult, 1.5); scales.length = 0; scales.push(true);
   for (const s of ["travel", "playing", "character", "playing", "dead", "travel", "playing"]) ctx.mod.onTick(0.2, at(s), api);
   assert.ok(scales.every(Boolean), "同一局不可清掉怪物倍率");
-  ctx.mod.onTick(0.2, at("camp", 2), api); assert.equal(scales.at(-1), null, "回營地要清掉");
+  here = 0; world = 2; ctx.mod.onTick(0.2, at("camp", 2), api); assert.equal(scales.at(-1), null, "回營地要清掉"); world = 3;
   // 進營地時其他角色還沒載入完：要再試，成功後就不再重複
   let tries = 0; const banners = []; api.party.startCamp = () => ++tries >= 3; api.ui.setBanner = (x) => banners.push(x);
   const get = api.settings.get; api.settings.get = (k) => k === "campWalk" ? true : k === "chat" ? "off" : get(k); ctx.setTimeout = () => 0;
@@ -1068,5 +1298,5 @@ console.log("✔ 回營地結算原因正確");
   assert.deepEqual([loader.state().mods[0].active, loader.state().mods[0].errors || 0], [true, 0]); loader.destroy();
   console.log("✔ 隊伍：自帶引擎載入與進出營地通過");
 }
-require("node:child_process").execFileSync(process.execPath, [path.join(__dirname, "actors.cjs")], { stdio: "inherit" });
-console.log("全部測試通過");
+for (const f of ["actors.cjs", "panel.cjs"]) require("node:child_process").execFileSync(process.execPath, [path.join(__dirname, f)], { stdio: "inherit" });
+Promise.all(pendingTests).then(() => console.log("全部測試通過"), (e) => { console.error(e); process.exit(1); });

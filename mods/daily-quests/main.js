@@ -13,7 +13,7 @@ const KEYS = ["terrorKey", "hateKey", "destructionKey"];
 const ITEM_NAME = {
   unique: ["高階獨特裝備（屬性全滿）", "高阶独特装备（属性全满）", "high-level unique (perfect rolls)"],
   terrorKey: ["恐懼之鑰", "恐惧之钥", "Key of Terror"], hateKey: ["憎恨之鑰", "憎恨之钥", "Key of Hate"], destructionKey: ["毀滅之鑰", "毁灭之钥", "Key of Destruction"],
-  token: ["赦免徽章", "赦免徽章", "Token of Absolution"], codex: ["赫拉迪姆法典", "赫拉迪姆法典", "Horadric Codex"],
+  token: ["赦免徽章", "赦免徽章", "Token of Absolution"],
 };
 
 // 任務種類。tierPct＝要打的恐怖層占自己最高層的幾成；沒打過恐怖層的角色改出不需要恐怖層的題目。
@@ -35,7 +35,11 @@ const QUESTS = {
     { id: "boss", target: (lv) => 40 + Math.floor(lv / 4), terror: false },
   ],
 };
-const GOLD = { normal: 200000, hard: 500000, challenge: 1000000 };
+// 三個任務的金幣加起來＝恰西全部屬性各升一級的總費用＋目前角色用最高層數打 20 場的金幣；算不出來才用固定數字
+const INCOME_RUNS = 20;
+// 遊戲的層數金幣加成（畫面上的「Pays +N% gold」）：前 40 層每層 3%，之後每層 1%
+const tierGold = (t) => (3 * Math.min(t, 40) + Math.max(0, t - 40)) / 100;
+const GOLD = { normal: 0.2, hard: 0.3, challenge: 0.5 }, GOLD_FALLBACK = 1700000;
 const STREAK_DAYS = 7;
 
 function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -49,7 +53,7 @@ function makeQuests(date, level, hasTerror, percent) {
     used.add(q.id);
     const base = q.target(lv), target = base >= 10 ? Math.round(base * scale) : base;
     const items = tier === "normal" ? [pickOne(KEYS, rng)] : tier === "hard" ? ["unique"] : ["unique", "unique"];
-    return { tier, id: q.id, target, tierPct: q.tierPct || 0, limitSec: q.limitSec || 0, progress: 0, done: false, reward: { gold: Math.round(GOLD[tier] * Math.max(0.2, lv / 99) / 1000) * 1000, items } };
+    return { tier, id: q.id, target, tierPct: q.tierPct || 0, limitSec: q.limitSec || 0, progress: 0, done: false, reward: { gold: Math.round(GOLD_FALLBACK * GOLD[tier] * Math.max(0.2, lv / 99) / 1000) * 1000, items } };
   });
 }
 
@@ -74,26 +78,58 @@ function rewardText(api, reward) {
   return [...(reward.gold ? [tr(api, `${num(reward.gold)} 金幣`, `${num(reward.gold)} 金币`, `${num(reward.gold)} gold`)] : []), ...[...count].map(([k, n]) => itemText(api, k) + (n > 1 ? ` ×${n}` : ""))].join(tr(api, "、", "、", ", "));
 }
 const allReward = () => ({ gold: 0, items: [...KEYS, "token"] });
-const streakReward = () => ({ gold: 0, items: ["codex"] });
+const streakReward = () => ({ gold: 0, items: ["unique", "unique"] });
 
 let state = null, run = null, dirty = false, savedAt = 0, giving = false, giveAt = 0, lastGold = null;
 
 function save(api) { api.storage.set("state", state); dirty = false; savedAt = Date.now(); }
 const daysApart = (a, b) => { const x = Date.parse(a + "T00:00:00Z"), y = Date.parse(b + "T00:00:00Z"); return Number.isFinite(x) && Number.isFinite(y) ? Math.round((y - x) / 86400000) : NaN; };
+// 每場金幣用實際打到的算：撿到的金幣＝基礎 ×（主角加成＋層數加成），記下基礎就能換算到最高層
+function noteIncome(ctx) {
+  if (!run || !(run.tier > 0) || !(run.gold > 0) || !ctx.cls) return;
+  const all = (state.income ||= {}), was = all[ctx.cls], base = run.gold / (run.goldGain + tierGold(run.tier)), n = Math.min(9, was?.n || 0);
+  all[ctx.cls] = { base: ((was?.base || 0) * n + base) / (n + 1), n: n + 1, gain: run.goldGain }; dirty = true;
+}
+function incomeOf(ctx) {
+  const x = state.income?.[ctx.cls], best = ctx.terrorBest || 0;
+  return x && best > 0 ? Math.round(x.base * (x.gain + tierGold(best)) * INCOME_RUNS) : 0;
+}
+// 恰西的價格要問遊戲（非同步）；兩個數字都有了就固定下來，當天不再變動。已完成的任務不改
+function priceQuests(api) {
+  const mine = state, ctx = api.ctx, income = incomeOf(ctx);
+  if (mine.price?.upgrade > 0 && (mine.price.income > 0 || !income)) return;
+  const apply = (upgrade) => {
+    if (state !== mine || !(upgrade > 0 || income > 0)) return;
+    mine.price = { upgrade: upgrade || 0, income, tier: income ? ctx.terrorBest : 0 };
+    // 已經領走的先扣掉，剩下的按比例分給還沒完成的；最後一題拿餘數，三題加起來剛好等於總額
+    const open = mine.quests.filter((q) => !q.done), weight = open.reduce((a, q) => a + GOLD[q.tier], 0);
+    const rest = Math.max(0, mine.price.upgrade + mine.price.income - mine.quests.reduce((a, q) => a + (q.done ? q.reward.gold : 0), 0));
+    let given = 0;
+    open.forEach((q, i) => { q.reward.gold = i === open.length - 1 ? rest - given : Math.round(rest * GOLD[q.tier] / weight / 1000) * 1000; given += q.reward.gold; });
+    save(api);
+  };
+  if (mine.price?.upgrade > 0) return apply(mine.price.upgrade); // 同一拍就要完成的任務，也拿得到新的金額
+  Promise.resolve(api.reward.upgradeCost()).then(apply).catch(() => {});
+}
 function openDay(ctx, api) {
   const today = ctx.localDate;
   if (state?.date === today) return false;
   const old = state || api.storage.get("state", null);
-  if (old?.format === FORMAT && old.date === today && Array.isArray(old.quests)) { state = old; state.pending ||= []; return false; }
+  if (old?.format === FORMAT && old.date === today && Array.isArray(old.quests)) {
+    state = old; state.pending = (state.pending || []).filter((k) => ITEM_NAME[k]); // 不再發的東西（法典）不補發
+    priceQuests(api); return false;
+  }
   const kept = old?.format === FORMAT, finished = kept && old.allDone && daysApart(old.date, today) === 1;
   const best = ctx.terrorBest || 0;
   state = {
     format: FORMAT, date: today, best, quests: makeQuests(today, ctx.level, best > 0, api.settings.get("difficulty")),
+    income: kept && old.income ? old.income : {}, // 各職業每場打到的金幣，跨日保留
     allDone: false, streak: finished ? old.streak || 0 : 0,
-    pending: kept && Array.isArray(old.pending) ? old.pending : [], // 還沒拿到的物品留到隔天也不會消失
+    pending: kept && Array.isArray(old.pending) ? old.pending.filter((k) => ITEM_NAME[k]) : [], // 還沒拿到的物品留到隔天也不會消失
     totalDone: Number.isFinite(old?.totalDone) ? old.totalDone : 0,
   };
   save(api);
+  priceQuests(api);
   return true;
 }
 
@@ -149,6 +185,12 @@ function openList(api) {
     const progress = q.done ? tr(api, "已完成", "已完成", "Done") : `${num(q.progress)} / ${num(q.target)}`;
     return `${q.done ? "✓" : "・"}【${tr(api, ...TIER_NAME[q.tier])}】${questText(api, q, best)}\n　${tr(api, "進度", "进度", "Progress")}：${progress}\n　${tr(api, "獎勵", "奖励", "Reward")}：${rewardText(api, q.reward)}`;
   });
+  if (state.price) {
+    const { upgrade, income, tier } = state.price, parts = [];
+    if (upgrade) parts.push(tr(api, `恰西全部屬性各升一級 ${num(upgrade)}`, `恰西全部属性各升一级 ${num(upgrade)}`, `every Charsi upgrade once ${num(upgrade)}`));
+    if (income) parts.push(tr(api, `打 ${INCOME_RUNS} 場恐怖 ${tier} 層 ${num(income)}`, `打 ${INCOME_RUNS} 场恐怖 ${tier} 层 ${num(income)}`, `${INCOME_RUNS} runs of Terror ${tier} ${num(income)}`));
+    note.push(tr(api, `今天的金幣共 ${num(upgrade + income)}：`, `今天的金币共 ${num(upgrade + income)}：`, `Gold today, ${num(upgrade + income)}: `) + parts.join(tr(api, "＋", "＋", " + ")) + (income ? "" : tr(api, "\n用這個角色打贏一場恐怖層後，會再加上 20 場的金幣收益。", "\n用这个角色打赢一场恐怖层后，会再加上 20 场的金币收益。", "\nWin one Terror run with this hero to add the gold of 20 runs.")));
+  }
   note.push(tr(api, `三個都完成（${done}/3）再送：`, `三个都完成（${done}/3）再送：`, `Finish all three (${done}/3) for: `) + rewardText(api, allReward()));
   note.push(tr(api, `連續完成 ${state.streak} 天，再 ${left} 天送：`, `连续完成 ${state.streak} 天，再 ${left} 天送：`, `${state.streak}-day streak, ${left} more day(s) for: `) + rewardText(api, streakReward()));
   if (state.pending.length) note.push(tr(api, `還有 ${state.pending.length} 件獎勵，下次戰鬥時會掉在你腳邊。`, `还有 ${state.pending.length} 件奖励，下次战斗时会掉在你脚边。`, `${state.pending.length} reward(s) waiting; they drop at your feet in your next battle.`));
@@ -165,7 +207,7 @@ function closeRun(api) {
   if (run && !run.won && run.tier > 0 && run.sec > 3) for (const q of state.quests) if (q.id === "streak" && !q.done && q.progress && run.tier >= needTier(q, run.best)) { q.progress = 0; dirty = true; }
   run = null;
 }
-function beginRun(ctx) { run = { id: ctx.worldId, tier: ctx.terrorTier, best: ctx.terrorBest || 0, kills: ctx.kills, startKills: ctx.kills, boss: new Set(), won: !!ctx.tierDone, sec: ctx.elapsedSec }; if (ctx.boss?.dead) run.boss.add(ctx.boss.uid); }
+function beginRun(ctx) { run = { id: ctx.worldId, tier: ctx.terrorTier, best: ctx.terrorBest || 0, kills: ctx.kills, startKills: ctx.kills, gold: 0, goldGain: ctx.goldGain || 1, boss: new Set(), won: !!ctx.tierDone, sec: ctx.elapsedSec }; if (ctx.boss?.dead) run.boss.add(ctx.boss.uid); }
 
 export default {
   onLoad(api) {
@@ -181,7 +223,7 @@ export default {
     if (!run && ctx.inRun && !ctx.training) beginRun(ctx);
 
     // 總金幣（存檔＋場上還沒入帳的）增加才算；買賣在營地，不算
-    if (ctx.inRun && Number.isFinite(lastGold) && ctx.goldTotal > lastGold) advance(api, "gold", ctx.goldTotal - lastGold);
+    if (ctx.inRun && Number.isFinite(lastGold) && ctx.goldTotal > lastGold) { if (run) run.gold += ctx.goldTotal - lastGold; advance(api, "gold", ctx.goldTotal - lastGold); }
     lastGold = ctx.inRun ? api.ctx.goldTotal : null;
 
     if (run) {
@@ -194,7 +236,7 @@ export default {
       }
       if (ctx.boss?.dead && ctx.boss.uid && !run.boss.has(ctx.boss.uid)) { run.boss.add(ctx.boss.uid); advance(api, "boss", 1); }
       if (ctx.tierDone && !run.won) {
-        run.won = true;
+        run.won = true; noteIncome(ctx); priceQuests(api);
         if (run.tier > 0) {
           const enough = (q) => run.tier >= needTier(q, run.best);
           advance(api, "clear", 1, enough); advance(api, "streak", 1, enough);

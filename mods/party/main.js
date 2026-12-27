@@ -1,5 +1,6 @@
 // 隊伍（功能型 mod）：把存檔裡的其他職業變成隊友。隊友的技能、裝備效果、傭兵由 actors.js 交給遊戲原本的程式執行。
 // @include actors.js
+// @include panel.js
 
 let crew = null; // 隊友引擎
 const CLASSES = {
@@ -159,8 +160,47 @@ function unhookButton() {
 function hold(api) { const g = api.game.raw(); if (g?.state === "playing") { g.state = "paused"; held = { g, world: g.world }; } }
 function release() { const h = held; held = null; if (h && h.g.state === "paused" && h.g.world === h.world) h.g.state = "playing"; }
 
+// 原版《暗黑破壞神 2》樣式的隊伍畫面：左側石板，一人一列，按一下邀請或離開，馬上生效。
+// 圖和字型用玩家自己電腦裡、遊戲已經載入的那一份；缺素材時回 false，改開下面的一般選單。
+let screen = null;
+function openScreen(api, openMerc) {
+  if (typeof partyPanel !== "object") return false;
+  const g = api.game.raw(), inFight = !g.camp;
+  if (screen?.isOpen()) { screen.close(); release(); return true; }
+  const write = (change) => { const p = readPick(api); change(p); api.storage.set("pick", { members: tidy(p.members), mode: p.mode, skills: p.skills, merc: p.merc }); screen.update(model()); };
+  const parts = (p) => ({ named: p.members.filter((m) => m !== "random" && m !== "none"), dice: p.members.filter((m) => m === "random").length });
+  const fill = (named, dice) => [...named, ...Array(Math.max(0, Math.min(SIZE - named.length, dice))).fill("random")].concat(Array(SIZE).fill("none")).slice(0, SIZE);
+  const drawn = new Map(), portrait = (cls) => { if (!drawn.has(cls)) drawn.set(cls, crew.face?.(cls) || null); return drawn.get(cls); }; // 開一次畫面只截一次圖
+  const model = () => {
+    const p = readPick(api), { named, dice } = parts(p), live = new Map((crew.status()?.members || []).map((m) => [m.cls, m]));
+    const rows = crew.roster({ includeFresh: true }).map((x) => {
+      const now = live.get(x.cls), usable = !x.fresh || p.mode === "training";
+      return { cls: x.cls, face: portrait(x.cls), name: className(api, x.cls), level: now?.level ?? x.level, merc: !!x.merc, state: named.includes(x.cls) ? "in" : usable ? "out" : "fresh",
+        status: now ? (now.down !== null ? tr(api, "倒地", "倒地", "Down") : tr(api, "出戰中", "出战中", "In battle")) : x.fresh ? tr(api, "新角色，限代練", "新角色，限代练", "New, training only") : null };
+    });
+    return { title: tr(api, "隊伍", "队伍", "Party"), self: { face: portrait(g.kit?.id), name: className(api, g.kit?.id), level: g.level ?? g.world?.player?.level ?? 1, cls: g.kit?.id }, rows, dice, mode: p.mode, skills: p.skills, merc: p.merc, inFight, mapSize: named.length + dice,
+      note: inFight ? tr(api, "更改後從下一場開始生效", "更改后从下一场开始生效", "Changes apply from the next run") : "" };
+  };
+  screen = partyPanel.create({ game: g, document: api.game.document, lang: lang(api), tr: (tw, cn, en) => tr(api, tw, cn, en) });
+  hold(api);
+  const opened = screen.open(model(), {
+    toggle: (cls) => write((p) => { const { named, dice } = parts(p); p.members = named.includes(cls) ? fill(named.filter((x) => x !== cls), dice) : named.length < SIZE ? fill([...named, cls], dice) : p.members; }),
+    random: () => write((p) => { const { named, dice } = parts(p); p.members = fill(named, dice + 1 > SIZE - named.length ? 0 : dice + 1); }),
+    all: () => write((p) => { p.members = fill(available(api, p.mode).map((x) => x.cls).slice(0, SIZE), 0); }),
+    none: () => write((p) => { p.members = fill([], 0); }),
+    setMode: (v) => write((p) => { p.mode = v; const ok = new Set(available(api, v).map((x) => x.cls)), { named, dice } = parts(p); p.members = fill(named.filter((x) => ok.has(x)), dice); }),
+    setSkills: (v) => write((p) => { p.skills = v; }),
+    setMerc: (v) => write((p) => { p.merc = !!v; }),
+    mercenaryScreen: () => { screen.close(); release(); openMerc?.(); },
+    close: () => release(),
+  });
+  if (!opened) release();
+  return opened;
+}
+
 function openMenu(api, openMerc) {
   if (api.game.raw()?.state !== "playing" && !api.game.raw()?.camp) return;
+  if (openScreen(api, openMerc)) return;
   const inFight = !api.game.raw().camp;
   hold(api);
   const pick = readPick(api);
@@ -226,8 +266,12 @@ function render(api) {
 }
 
 // 和《暗黑破壞神 2》多人遊戲相同：每多一名玩家，怪物血量 +50%、傷害 +1/16（八人時血量 4.5 倍、傷害約 1.44 倍）
+// 只算真的在場上的隊友：來一個加一份，全部離開就還原（倒地等復活的仍算在場，和原版多人遊戲一樣）
 function toughen(api, mates) {
-  api.run.setEnemyScale(mates > 0 ? { hpMult: 1 + api.settings.get("enemyLifePerMate") * mates, dmgMult: 1 + api.settings.get("enemyDamagePerMate") * mates } : null);
+  if (mates === toughen.mates && api.ctx.worldId === toughen.world) return;
+  toughen.mates = mates; toughen.world = api.ctx.worldId;
+  api.run.setEnemyScale(mates > 0 ? { live: true, hpMult: 1 + api.settings.get("enemyLifePerMate") * mates, dmgMult: 1 + api.settings.get("enemyDamagePerMate") * mates } : null);
+  api.run.setSpawnScale(mates > 0 ? 1 + api.settings.get("enemyCountPerMate") * mates : null);
 }
 
 async function gather(api) {
@@ -235,7 +279,6 @@ async function gather(api) {
   if (pick.members.every((m) => m === "none")) { mine.note = ""; return; } // 玩家選擇自己打
   const team = choose(available(api, pick.mode), pick.members);
   if (!team.length) { mine.note = tr(api, "沒有可以出戰的隊友", "没有可以出战的队友", "No teammates available"); render(api); return; }
-  toughen(api, team.length); // 一進場就加強，先出現的怪也算
   mine.note = tr(api, "隊友集合中…", "队友集合中…", "Gathering the party…");
   render(api);
   const result = await crew.assemble(team.map((x) => ({ cls: x.cls, name: className(api, x.cls), fresh: x.fresh })), {
@@ -247,9 +290,8 @@ async function gather(api) {
   });
   if (state !== mine) return;
   mine.note = "";
-  if (!result.ok) { toughen(api, 0); mine.note = result.reason || tr(api, "隊友無法出場", "队友无法出场", "Teammates could not join"); api.log.warn(mine.note); return; }
+  if (!result.ok) { mine.note = result.reason || tr(api, "隊友無法出場", "队友无法出场", "Teammates could not join"); api.log.warn(mine.note); return; }
   for (const x of team) mine.levels[x.cls] = x.level;
-  toughen(api, result.members.length);
   talk.at = 0; talk.idleAt = Date.now() + 6000;
   speak(api, pickOne(result.members), LINES.start, { force: true });
   api.log.info(tr(api, `隊伍集合完成：${result.members.map((c) => className(api, c)).join("、")}`, `队伍集合完成：${result.members.map((c) => className(api, c)).join("、")}`, `Party ready: ${result.members.map((c) => className(api, c)).join(", ")}`));
@@ -259,7 +301,7 @@ export default {
   onLoad(api) {
     state = null; crew = actorsLib.createActors(api.game, (level, msg) => (api.log[level] || api.log.error)(msg));
     hookButton(api);
-    api.onCleanup(() => { release(); unhookButton(); crew.dismiss(); crew.stopCamp(); api.ui.setBanner([]); });
+    api.onCleanup(() => { screen?.close(); screen = null; release(); unhookButton(); crew.dismiss(); crew.stopCamp(); api.ui.setBanner([]); });
   },
   onCamp(_ctx, api) {
     hookButton(api);
@@ -269,6 +311,8 @@ export default {
   onWorldStart(ctx, api) {
     if (!ctx.inRun) return;
     hookButton(api);
+    if (screen?.isOpen()) { screen.close(); release(); } // 開著畫面時自動戰鬥進場：不可留著擋住操作
+    toughen(api, 0); // 上一場可能有隊友、這一場沒有：直接重刷不經過營地，一定要先還原
     state = { worldId: ctx.worldId, pick: readPick(api), levels: {}, seen: {}, note: "", last: null };
     return gather(api);
   },
@@ -276,7 +320,8 @@ export default {
     if (!state) return;
     // 換幕、開角色畫面、巴爾之後接續下一難度都還是同一局：保留怪物倍率與隊伍狀態
     if (!ctx.inRun && ctx.worldId === state.worldId && ["travel", "character", "town", "loading", "dead"].includes(ctx.state)) return;
-    if (!ctx.inRun) { api.run.setEnemyScale(null); render(api); state = null; talk.reply = null; return; }
+    if (!ctx.inRun) { toughen(api, 0); render(api); state = null; talk.reply = null; return; }
+    toughen(api, crew.status()?.members.length || 0);
     render(api);
     if (state.last) fightTalk(ctx, api);
   },
@@ -286,5 +331,5 @@ export default {
     if (!campReady) campReady = crew.startCamp(); // 其他角色的外觀還沒載入完時再試
     campTalk(ctx, api);
   },
-  onUnload(api) { api.run.setEnemyScale(null); state = null; },
+  onUnload(api) { api.run.setEnemyScale(null); api.run.setSpawnScale(null); toughen.mates = undefined; state = null; },
 };

@@ -244,19 +244,37 @@ const actorsLib = (() => {
     let strip = null;
     // 各職業沒有現成的頭像圖：從角色本人的站立畫面截取頭部，所以看得到他實際穿戴的樣子
     function facePicture(g, a) {
+      try { a.F.moving = false; a.F.animateHero(a.player); } catch {}
+      return spriteFace(g, a.player.sprite);
+    }
+    // 隊伍畫面用的頭像：出戰中的隊友、營地裡站著的角色，或玩家自己；都不在就沒有
+    const faces = new Map();
+    function face(cls) {
+      const g = getGame();
+      if (!g) return null;
+      const who = party?.actors.find((a) => a.cls === cls)?.player.sprite || g.camp?.heroes?.find((h) => h.cls === cls)?.view || (g.kit?.id === cls ? g.world?.player?.sprite : null);
+      if (who && !who.destroyed) { const pic = spriteFace(g, who); if (pic) faces.set(cls, pic); }
+      return faces.get(cls) || null;
+    }
+    function spriteFace(g, sprite) {
+      // 光環、充能這類發光特效會把頭像蓋成一片白，截圖時先藏起來
+      const glow = [], hide = (node, depth) => { for (const x of node?.children || []) { if (x.visible && x.blendMode === "add") { x.visible = false; glow.push(x); } else if (depth < 4) hide(x, depth + 1); } };
       try {
-        const p = a.player, doc = access.document;
-        a.F.moving = false; a.F.animateHero(p);
-        const box = p.sprite.getLocalBounds(), full = g.app.renderer.extract.canvas({ target: p.sprite, resolution: 1 });
+        hide(sprite, 0);
+        const doc = access.document;
+        const box = sprite.getLocalBounds(), full = g.app.renderer.extract.canvas({ target: sprite, resolution: 1 });
         const out = doc.createElement("canvas"); out.width = FACE.w * 2; out.height = FACE.h * 2;
         const c = out.getContext("2d"); c.imageSmoothingEnabled = false; c.fillStyle = "#000"; c.fillRect(0, 0, out.width, out.height);
         // 每個職業和裝備的頭部高度不同：從身體中線往下找第一個有畫面的位置
         const ox = Math.round(-box.x), oy = Math.round(-box.y), px = full.getContext("2d").getImageData(0, 0, full.width, full.height).data;
         let head = -66;
-        scan: for (let y = Math.max(0, oy - 96); y < Math.min(full.height, oy - 30); y++) for (let x = ox - 5; x <= ox + 5; x++) if (px[(y * full.width + x) * 4 + 3] > 60) { head = y - oy; break scan; }
+        scan: for (let y = Math.max(0, oy - 96); y < Math.min(full.height, oy - 30); y++) {
+          let solid = 0; // 法杖、長矛只有一兩個像素寬，要連續夠寬才是頭
+          for (let x = ox - 7; x <= ox + 7; x++) { solid = px[(y * full.width + x) * 4 + 3] > 60 ? solid + 1 : 0; if (solid >= 6) { head = y - oy; break scan; } }
+        }
         c.drawImage(full, ox - 14, oy + head - 3, 28, 25, 0, 0, out.width, out.height);
         return out;
-      } catch { return null; }
+      } catch { return null; } finally { for (const x of glow) x.visible = true; }
     }
     function addFace(g, a) {
       const doc = access.document, hud = doc?.getElementById?.("hud") || doc?.body;
@@ -693,7 +711,8 @@ const actorsLib = (() => {
       unhook();
       return saved;
     }
-    const status = () => party ? { steps: party.steps, avgMs: +party.avg.toFixed(3), every: party.every, members: party.actors.map((a) => ({ cls: a.cls, level: a.F.level, xp: a.F.xp, gained: a.gained, life: Math.round(a.player.life), maxLife: Math.round(a.player.maxLife), down: a.down === null ? null : Math.max(0, Math.ceil(party.opts.reviveSec - a.down)), merc: !!a.W.merc?.standing, x: Math.round(a.player.x - party.world.player.x), y: Math.round(a.player.y - party.world.player.y), moving: a.moving, errors: [...a.errors], failed: a.failed || null })) } : null;
+    // 換場後舊隊伍要到下一次繪製才收掉：不是這一場的就當作沒有，怪物強度才不會套到上一場的人數
+    const status = () => party && party.world === (getGame()?.world ?? party.world) ? { steps: party.steps, avgMs: +party.avg.toFixed(3), every: party.every, members: party.actors.map((a) => ({ cls: a.cls, level: a.F.level, xp: a.F.xp, gained: a.gained, life: Math.round(a.player.life), maxLife: Math.round(a.player.maxLife), down: a.down === null ? null : Math.max(0, Math.ceil(party.opts.reviveSec - a.down)), merc: !!a.W.merc?.standing, x: Math.round(a.player.x - party.world.player.x), y: Math.round(a.player.y - party.world.player.y), moving: a.moving, errors: [...a.errors], failed: a.failed || null })) } : null;
 
     // ── 營地：讓站在營火旁的其他角色走動 ──
     function startCamp(opts = {}) {
@@ -826,7 +845,7 @@ const actorsLib = (() => {
       freeLooks(walk);
     }
     function destroy() { alive = false; stopCamp(); dismiss(); unhook(); }
-    const api = { prepare, roster, assemble, dismiss, commit, status, say, startCamp, stopCamp, destroy };
+    const api = { prepare, roster, assemble, dismiss, commit, status, face, say, startCamp, stopCamp, destroy };
     return api;
   }
   return { createActors, resolveNative, chooseCard, heroFault, ahead };

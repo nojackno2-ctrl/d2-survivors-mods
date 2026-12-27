@@ -2,7 +2,7 @@
   "schema": 1,
   "specVersion": "0.2.0",
   "id": "community.daily-quests",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "authors": [
     "Community"
   ],
@@ -24,7 +24,8 @@
       "打任何關卡都會累積，原版關卡和其他 mod 的關卡都算。",
       "平常不會顯示在畫面上，完成時才通知幾秒。要看進度和獎勵，按 Esc 暫停，再點左上角的「每日任務」。",
       "獎勵：普通給金幣和一把鑰匙，困難給金幣和一件高階獨特裝備，挑戰給金幣和兩件。裝備的隨機屬性全部是最高值。",
-      "三個都完成，再送三種鑰匙各一把和一個赦免徽章；每連續完成 7 天，再送一本赫拉迪姆法典。",
+      "三個任務的金幣加起來，等於恰西全部屬性各升一級的總費用，再加上目前角色用最高層數打 20 場的金幣收益。收益依你實際打到的金幣換算，任務清單會列出兩個數字。",
+      "三個都完成，再送三種鑰匙各一把和一個赦免徽章；每連續完成 7 天，再送兩件屬性全滿的高階獨特裝備。",
       "金幣直接入帳，物品在戰鬥中掉在你腳邊，記得撿。回營地才完成的，下一場戰鬥再掉。",
       "獎勵都是遊戲原版的物品，關掉 mod 後照樣能用。任務依電腦日期每天更換，不能重複領獎。"
     ],
@@ -33,7 +34,8 @@
       "Progress counts in every stage, both the base game's and those of other mods.",
       "Nothing stays on screen. You get a short notice when a quest is done. To see progress and rewards, press Esc to pause and click \"Daily Quests\" at the top left.",
       "Rewards: Normal pays gold and a key, Hard pays gold and a high-level unique item, Challenge pays gold and two of them. They always have perfect rolls.",
-      "Finishing all three adds one of each key and a Token of Absolution. Every 7 days in a row adds a Horadric Codex.",
+      "The gold from all three quests equals raising every Charsi upgrade once plus 20 runs at your hero's best tier, based on the gold you really earn. The quest list shows both numbers.",
+      "Finishing all three adds one of each key and a Token of Absolution. Every 7 days in a row adds two high-level uniques with perfect rolls.",
       "Gold is added at once. Items drop at your feet during battle, so pick them up. If a quest finishes in camp, they drop in your next battle.",
       "All rewards are items from the base game and keep working without the mod. Quests change with your computer's date and pay only once."
     ]
@@ -84,5 +86,5 @@
       }
     }
   ],
-  "minToolkit": "1.2.15"
+  "minToolkit": "1.2.16"
 }
