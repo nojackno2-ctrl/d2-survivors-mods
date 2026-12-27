@@ -1291,7 +1291,7 @@ console.log("✔ 回營地結算原因正確");
   const api = {
     game: { raw: () => panelGame, wrap: (o, k, make) => { const old = o[k]; o[k] = make(old); return { restore() { o[k] = old; } }; } },
     storage: kept, settings: { get: (k) => ({ enemyLifePerMate: 0.5, enemyDamagePerMate: 0.0625, enemyCountPerMate: 0.1, normalXpShare: 0.5 })[k] }, log: { info() {}, warn() {} }, ui: { setBanner() {}, setBannerLeft() {} }, onCleanup() {},
-    party: { roster: () => [{ cls: "paladin", level: 9 }], assemble: async () => ({ ok: true, members: ["paladin"] }), status: () => ({ members: [] }), say() {}, dismiss() {}, stopCamp() {} },
+    party: { roster: () => [{ cls: "paladin", level: 9 }], assemble: async () => ({ ok: true, members: ["paladin"] }), status: () => ({ members: [] }), say() {}, dismiss() {}, stopCamp() {}, setStances() {} },
     run: { setEnemyScale: (x) => scales.push(x), setSpawnScale: (x) => counts.push(x) },
   };
   const at = (state, worldId = 1) => ({ state, worldId, inRun: ["playing", "levelUp", "paused"].includes(state), playerLifeRatio: 1 });
@@ -1318,6 +1318,9 @@ console.log("✔ 回營地結算原因正確");
     ctx.mod.onWorldStart(at("playing", 3), api); assert.notEqual(el.onclick, vanilla); panel.partyReady(false); assert.equal(greys.at(-1), true, "沒有傭兵也要能按");
     el.onclick(); assert.equal(panelGame.state, "paused"); assert.match(forms[0].spec.note, /下一場/); assert.equal(forms[0].act("full", {}, { set() {} }), true); assert.equal(panelGame.state, "paused", "還在選就不能繼續");
     forms[0].act("cancel", {}); assert.equal(panelGame.state, "playing"); el.onclick(); forms[1].act("merc", {}); assert.deepEqual([mercs, panelGame.state], [1, "playing"]);
+    // 戰鬥設定：沒選過是智慧；可以一次全部改；存下來下次還在，壞資料不採用
+    { let saved = null; api.storage = { get: () => saved, set: (_k, v) => { saved = JSON.parse(JSON.stringify(v)); } }; const f = forms[0].spec.fields, val = Object.fromEntries(f.map((x) => [x.key, x.value])); assert.equal(val.stance, "keep"); el.onclick(); const form = forms.pop(); form.act("go", { ...val, stance: "defensive" }); assert.equal(vm.runInContext("readPick", ctx)(api).stance.paladin, "defensive"); el.onclick(); forms.pop().act("go", val); assert.equal(vm.runInContext("readPick", ctx)(api).stance.paladin, "defensive", "維持目前設定");
+      api.storage.set("pick", { ...api.storage.get("pick"), stance: { paladin: "nope", dragon: "smart", amazon: "aggressive" } }); assert.equal(JSON.stringify(vm.runInContext("readPick", ctx)(api).stance), '{"amazon":"aggressive"}'); api.storage = kept; }
     panelGame.camp = {}; panelGame.state = "camp"; el.onclick(); assert.equal(panelGame.state, "camp"); assert.doesNotMatch(forms[2].spec.note, /下一場/);
     const wrapped = panel.partyReady; vm.runInContext("unhookButton()", ctx); assert.equal(el.onclick, vanilla); assert.notEqual(panel.partyReady, wrapped);
   }

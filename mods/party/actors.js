@@ -40,6 +40,10 @@ const actorsLib = (() => {
     [/this\.labels=n\.map\(\(e,t\)=>\{let i=([\w$]+)\(e,t===0/, ["label"]],
     [/r=\(?this\.campLooks\.get\(n\);return r\|\|\(r=([\w$]+)\(e,t\)/, ["idleLook"]],
     [/let t=([\w$]+)\(r\.grid,n\.x,n\.y,/, ["campStep"]],
+    // 副手武器：哪些裝備技能要換過去才能放、好了沒、戰嘯剩多久
+    [/sources:([\w$]+)\([\w$]+\(r\),e=>Object\.hasOwn\([\w$]+,e\),t=>Object\.hasOwn\(e,t\),e=>Object\.hasOwn\(([\w$]+),e\)\)/, ["gearCasts", "gearPassives"]],
+    [/a\[t\]\.reduce\(\(t,r\)=>n\(t,([\w$]+)\(e,r\)\?\?0\),r\)/, ["castReady"]],
+    [/battleOrders:\{kind:`buff`,ends:e=>([\w$]+)\(e\)\.battleOrders\}/, ["shoutEnds"]],
   ];
 
   async function resolveNative(source, url, load) {
@@ -54,7 +58,7 @@ const actorsLib = (() => {
           let fn = null;
           const from = m && imports.get(m[i + 1]);
           if (from) { try { fn = (await load(new URL(from.file, url).href))?.[from.name]; } catch {} }
-          if (typeof fn === "function") out[keys[i]] = fn; else if (required) missing.push(keys[i]);
+          if (typeof fn === "function" || (fn && !required && typeof fn === "object")) out[keys[i]] = fn; else if (required) missing.push(keys[i]);
         }
       }
     };
@@ -209,6 +213,7 @@ const actorsLib = (() => {
         } finally { if (at) { player.x = x; player.y = y; } }
       }, fail() {} });
       let self = null, player = null;
+      if (save.weaponSets?.[cls]?.active === 2) switchHands(save, cls); // 平常一律拿主武器
       const gear = F.equippedOf(cls) || {}, charms = F.charmsFor(cls, false);
       // 複本的模式是相反的（防止被寫成正式存檔），但專家模式不套用恰西升級：算角色數值時要用真正的模式
       const asReal = (fn) => { const flipped = save.mode; save.mode = g.save.mode; try { return fn(); } finally { save.mode = flipped; } };
@@ -241,9 +246,57 @@ const actorsLib = (() => {
       const melee = opts.melee ?? MELEE.has(cls);
       const actor = { look, rest, drawn: new Set(), corpse: null, cls, name: opts.name || kit.name, F, W, w, player, melee, down: null, moving: false, aiAt: 0, goal: null, turn: Math.random() < 0.5 ? -1 : 1, range: 170 + Math.random() * 70, shiftAt: 0, wander: 0, target: null, hits: new WeakSet(), hurtAt: 0, owed: 0, errors, startXp: F.xp, startLevel: level, gained: 0, kills: 0, fresh: !rec, label: null };
       nameTag(g, actor, level);
+      actor.asReal = asReal; actor.reserve = reserveCasts(actor);
       self = actor; joined = true;
       return actor;
       } finally { if (!joined) freeLooks([look]); }
+    }
+    // ── 副手武器：和遊戲的自動換手相同，戰嘯快到期就換過去放，放完馬上換回。只動這一場的存檔複本，玩家的武器組不變 ──
+    const HANDS = ["weapon", "shield"], SHOUTS = new Set(["battleOrders", "battleCommand", "shout"]), SWAP_SEC = 2;
+    const SWAP_CASTS = new Set([...SHOUTS, "holyShield", "frozenArmor", "shiverArmor", "chillingArmor", "enchant", "venom", "fade", "quickness", "boneArmor", "cycloneArmor", "battleCry", "amplifyDamage", "weaken", "dimVision", "ironMaiden", "terror", "lifeTap", "decrepify", "confuse", "attract",
+      "valkyrie", "shadowWarrior", "shadowMaster", "raven", "plaguePoppy", "summonSpiritWolf", "summonFenris", "summonGrizzly", "raiseSkeleton", "raiseSkeletalMage", "clayGolem", "bloodGolem", "ironGolem", "fireGolem", "revive", "grimWard"]);
+    function switchHands(save, cls) {
+      const sets = save.weaponSets?.[cls], worn = (save.equippedByClass ??= {})[cls] ??= {};
+      if (!sets) return false;
+      const next = { active: sets.active === 2 ? 1 : 2 };
+      for (const k of HANDS) { if (worn[k]) next[k] = worn[k]; if (sets[k]) worn[k] = sets[k]; else delete worn[k]; }
+      save.weaponSets = { ...save.weaponSets, [cls]: next };
+      return true;
+    }
+    // 副手上有哪些技能值得換過去放：{ 技能: [裝備屬性…] }；沒有就回 null，永遠不換手
+    function reserveCasts(a) {
+      const n = native, set = a.F.save.weaponSets?.[a.cls];
+      if (!n.gearCasts || !n.castReady || !n.shoutEnds || !set) return null;
+      try {
+        const hands = {}; for (const k of HANDS) if (set[k]) hands[k] = set[k];
+        const own = a.F.hero.kit.skills || {}, casts = n.gearCasts(n.gearTotals(n.activeGear(hands, a.F.level || 1, a.cls), []), (id) => SWAP_CASTS.has(id), (id) => Object.hasOwn(own, id), (id) => Object.hasOwn(n.gearPassives || {}, id));
+        return Object.keys(casts).length ? casts : null;
+      } catch (e) { emit("error", `隊友 ${a.cls} 的副手武器無法使用：${e?.message || e}`); return null; }
+    }
+    function changeHands(a) {
+      if (!switchHands(a.F.save, a.cls)) return;
+      a.asReal(() => a.F.refreshGear?.());
+      try { a.F.keepClassArt(); a.F.borrowGearArt?.(); } catch {}
+      a.player.life = Math.min(a.player.life, a.player.maxLife);
+    }
+    function backToMain(a) { if (a.swap) { a.swap = null; changeHands(a); } }
+    function weaponTurn(a, w) {
+      if (!a.reserve) return;
+      const n = native, now = w.time, at = (id, pick, none) => a.reserve[id].reduce((t, src) => pick(t, n.castReady(a.W, src) ?? 0), none), rest = a.swapRest ??= {};
+      if (a.swap) {
+        const cast = (id) => at(id, Math.max, 0) > a.swap.mark[id];
+        if (!a.swap.wanted.every(cast) && now - a.swap.at < SWAP_SEC) return;
+        for (const id of a.swap.wanted) { if (!cast(id)) rest[id] = now + 15; else { a.swapCasts = (a.swapCasts || 0) + 1; if (!SHOUTS.has(id)) rest[id] = now + 20; } }
+        a.swapAt = now + 1; backToMain(a);
+        return;
+      }
+      if (now < (a.swapAt || 0)) return;
+      a.swapAt = now + 0.5;
+      const ends = n.shoutEnds(a.W) || {}, wanted = Object.keys(a.reserve).filter((id) => !(rest[id] > now) && !a.F.build.skills.some((s) => s.id === id || (id === "battleOrders" && s.id === "battleCommand")) && !a.player.restedGear?.includes(id)
+        && at(id, Math.min, Infinity) <= now && (SHOUTS.has(id) ? !(ends[id] - now >= 5) : !!a.target));
+      if (!wanted.length) return;
+      const mark = Object.fromEntries(wanted.map((id) => [id, at(id, Math.max, 0)]));
+      changeHands(a); a.swap = { at: now, wanted, mark };
     }
     // 頭上的名字是點陣圖，等級變了要重做一張
     function nameTag(g, a, level) {
@@ -386,23 +439,81 @@ const actorsLib = (() => {
 
     // ── 每一步 ──
     // 隊友自己走位：各打各的目標、邊打邊繞、閃開投射物和怪群，沒怪時在附近巡邏；離玩家超過 LEASH 就跑回來。
-    const LEASH = 430, SIGHT = 400;
+    const PAIN_SEC = 3; // 最近掉血速度的觀察時間
+    // 戰鬥設定（每名隊友各自選）：好戰＝自己跑出去找怪，快倒了才退；防禦＝待在玩家旁邊躲怪；智慧＝看情況在兩者之間切換。
+    const TACTICS = {
+      aggressive: { leash: 640, sight: 560, keep: 70, weak: 0.2 },
+      balanced: { leash: 430, sight: 400, keep: 105, weak: 0.35 },
+      defensive: { leash: 240, guard: true },
+    };
+    const STANCES = ["smart", "aggressive", "defensive"];
+    const stanceOf = (a) => STANCES.includes(party?.opts.stance?.[a.cls]) ? party.opts.stance[a.cls] : "smart";
+    // 附近的怪每秒大約能打掉自己幾成血（三隻貼身，或一發最痛的投射物）：還沒受傷就先知道打不打得過
+    function peril(a, w) {
+      const p = a.player, me = w.player; let shot = 0; const top = [0, 0, 0];
+      for (const e of w.enemies) if (e && !e.dead && e.rank !== "breakable" && hypot(e.x - me.x, e.y - me.y) < 640) { const d = e.damage || 0; if (d > top[0]) { top[0] = d; top.sort((x, y) => x - y); } } // 最痛的三隻
+      if (w.hostiles.length < 400) for (const h of w.hostiles) if (h && !h.dead) shot = Math.max(shot, h.damage || 0);
+      const cut = 1 - Math.min(50, p.damageReduced || 0) / 100;
+      return Math.max((top[0] + top[1] + top[2]) * 0.5 * cut, shot * 0.5) * (p.damageTaken || 1) * party.opts.damageTaken / (p.maxLife || 1);
+    }
+    // 智慧：等級差太多、剛倒過、血少、掉血太快，或近戰碰到幾下就會打死自己的怪就防禦；血多又打得贏才好戰；玩家危險時回來幫忙；其他時候照平常打
+    function moodOf(a, w) {
+      const stance = stanceOf(a);
+      if (stance !== "smart") return a.mood = stance;
+      const p = a.player, me = w.player, now = w.time, life = p.life / (p.maxLife || 1), rate = (a.pain || 0) / PAIN_SEC, left = rate > 0 ? life / rate : Infinity;
+      if (now >= (a.perilAt || 0)) { a.perilAt = now + 1; a.peril = Math.max(peril(a, w), (a.peril || 0) * 0.9); } // 慢慢忘，不會因為怪剛好死光就衝出去
+      const bad = now < (a.guardUntil || 0) || (a.melee && a.peril > (a.mood === "defensive" ? 0.7 : 1)) || a.F.level + 25 < (getGame()?.level || 0) || life < 0.45 || left < 3.5;
+      if (bad) { a.moodAt = now + 2; return a.mood = "defensive"; } // 危險時馬上退，不必等
+      if (a.mood && now < (a.moodAt || 0)) return a.mood;
+      if (a.mood === "defensive" && (life < 0.8 || left < 10)) return a.mood; // 養好再上，不會在門檻上來回跑
+      a.moodAt = now + 2;
+      // 進出的門檻要錯開，才不會跑出去又馬上折返
+      const hero = me.maxLife > 0 ? me.life / me.maxLife : 1, on = a.mood === "aggressive";
+      return a.mood = life > (on ? 0.5 : 0.8) && left > (on ? 6 : 15) && hero > (on ? 0.35 : 0.6) && a.peril < (on ? 0.6 : 0.35) ? "aggressive" : "balanced";
+    }
+    // 防禦：在玩家身邊挑最安全的位置（離怪遠、不在彈道上、不和其他隊友疊在一起）
+    function guard(a, w) {
+      const p = a.player, me = w.player, foes = [], shots = [];
+      for (const e of w.enemies) if (e && !e.dead && e.rank !== "breakable" && hypot(e.x - me.x, e.y - me.y) < 420) foes.push(e);
+      if (w.hostiles.length < 400) for (const h of w.hostiles) { const v = h && !h.dead ? hypot(h.vx || 0, h.vy || 0) : 0; if (v >= 1 && hypot(h.x - me.x, h.y - me.y) < 420) shots.push([h, h.vx / v, h.vy / v]); }
+      const danger = (x, y) => {
+        let n = hypot(x - p.x, y - p.y) * 0.0015;
+        for (const e of foes) { const d = hypot(e.x - x, e.y - y) - (e.radius || 12); if (d < 170) { const f = 1 - Math.max(0, d) / 170; n += f * f * (e.rank === "boss" || e.rank === "actBoss" ? 2.5 : 1); } }
+        for (const [h, ux, uy] of shots) { const dx = x - h.x, dy = y - h.y, along = dx * ux + dy * uy; if (along > 0 && along < 260 && Math.abs(dx * uy - dy * ux) < 30) n += 0.9; }
+        for (const o of party.actors) if (o !== a && o.down === null && hypot(o.player.x - x, o.player.y - y) < 34) n += 0.12;
+        return n;
+      };
+      let best = null, low = Infinity;
+      const near = hypot(p.x - me.x, p.y - me.y) < 190;
+      if (near) { best = { x: p.x, y: p.y }; low = danger(p.x, p.y) * 1.4 - 0.08; } // 目前的位置夠安全就不亂動
+      for (const r of [70, 140, 210]) for (let i = 0; i < 12; i++) {
+        const ang = (i + (r === 140 ? 0.5 : 0)) * Math.PI / 6, x = me.x + Math.cos(ang) * r, y = me.y + Math.sin(ang) * r * 0.8, n = danger(x, y) + danger((x + p.x) / 2, (y + p.y) / 2) * 0.4; // 也看路上危不危險
+        if (n >= low) continue;
+        const open = w.walls?.nearestOpen?.(x, y); // 牆裡面的點不能選
+        if (open && hypot(open.x - x, open.y - y) > 12 || w.walls?.clearWay && !w.walls.clearWay(p.x, p.y, x, y)) continue; // 隔著牆的也不選，會卡在牆邊
+        low = n; best = { x, y };
+      }
+      a.goal = best && hypot(best.x - p.x, best.y - p.y) >= 6 ? best : near ? null : { x: me.x, y: me.y };
+    }
     function think(a, w) {
       const p = a.player, me = w.player, now = w.time, gap = hypot(me.x - p.x, me.y - p.y);
-      const weak = p.life < p.maxLife * 0.35 || party.opts.protect?.includes(a.cls);
+      const tactic = TACTICS[moodOf(a, w)], LEASH = tactic.leash;
+      if (tactic.guard) { a.target = null; a.wander = 0; guard(a, w); return; }
+      if (p.life < p.maxLife * tactic.weak) a.retreat = true; else if (p.life > p.maxLife * 0.55) a.retreat = false; // 退下來就養到過半再上
+      const weak = !!a.retreat;
       const inLeash = (x, y) => { // 目的地一律拉回玩家附近
         const dx = x - me.x, dy = y - me.y, d = hypot(dx, dy) || 1, max = LEASH * 0.9;
         return d > max ? { x: me.x + dx / d * max, y: me.y + dy / d * max } : { x, y };
       };
       // 威脅：貼身的怪和快打到自己的投射物，往反方向退
       let ax = 0, ay = 0, crowd = 0;
-      const keep = a.melee ? 0 : 105;
+      const keep = a.melee ? 0 : tactic.keep;
       let best = Infinity, target = null;
       for (const e of w.enemies) {
         if (!e || e.dead || e.rank === "breakable") continue;
         const dx = p.x - e.x, dy = p.y - e.y, d = hypot(dx, dy) || 1;
         if (d < keep + (e.radius || 12)) { const f = 1 - d / (keep + 40); ax += dx / d * f; ay += dy / d * f; crowd++; }
-        if (hypot(e.x - me.x, e.y - me.y) > SIGHT) continue;
+        if (hypot(e.x - me.x, e.y - me.y) > tactic.sight) continue;
         const taken = party.actors.reduce((n, o) => n + (o !== a && o.target === e && o.down === null ? 1 : 0), 0);
         const big = e.rank === "boss" || e.rank === "actBoss";
         // 打過的目標稍微優先（不來回換），別人在打的往後排（才會散開），頭目大家一起打
@@ -468,7 +579,8 @@ const actorsLib = (() => {
       if (!(amount > 0) || a.down !== null) return;
       const cut = type ? Math.min(75, p.resist?.[type] || 0) : Math.min(50, p.damageReduced || 0);
       if (!type && (p.block || 0) > 0 && Math.random() * 100 < Math.min(50, p.block)) return;
-      p.life -= amount * (p.damageTaken || 1) * (1 - cut / 100) * party.opts.damageTaken;
+      const lost = amount * (p.damageTaken || 1) * (1 - cut / 100) * party.opts.damageTaken;
+      p.life -= lost; a.pain = (a.pain || 0) + lost / (p.maxLife || 1);
       p.hurtFlash = 0.15;
     }
     // 敵人的目標清單不對外開放，所以隊友承受的傷害用簡化方式算：碰到的投射物，以及貼身的敵人。
@@ -484,11 +596,13 @@ const actorsLib = (() => {
       for (const e of w.enemies) {
         if (n >= 3) break;
         if (!e || e.dead || e.rank === "breakable" || hypot(e.x - p.x, e.y - p.y) > (e.radius || 12) + 34) continue;
-        n++; hurt(a, (e.damage || 0) * (e.might || 1) * 0.5 * a.hurtAt, null);
+        n++; hurt(a, (e.damage || 0) * 0.5 * a.hurtAt, null); // damage 已經含怪物的強度倍率（might），不可再乘一次
       }
       a.hurtAt = 0;
     }
     function fall(a) {
+      const now = party.world.time; a.falls = now - (a.fellAt ?? -Infinity) > 180 ? 1 : a.falls + 1; a.fellAt = now; a.pain = 0; a.retreat = false; // 三分鐘沒倒就重新算
+      backToMain(a);
       a.down = 0; a.rest.down = true; a.moving = false; a.goal = null; a.player.life = 0; a.player.action = null; a.F.deathTime = 0;
       // 記下最後一格死亡動作，復活後原地留下屍體用
       const s = a.player.sprite;
@@ -514,11 +628,13 @@ const actorsLib = (() => {
       const s = nearSpot(w, party.actors.indexOf(a));
       leaveCorpse(a, w);
       a.down = null; a.rest.down = false; a.player.x = s.x; a.player.y = s.y; a.player.life = a.player.maxLife; a.player.action = null; a.F.deathTime = null;
+      a.guardUntil = w.time + Math.min(120, 8 * 2 ** (a.falls || 1)); // 智慧：倒過越多次，復活後越久才再上前
       party.opts.onRise?.(a.cls);
     }
     function regroup(w) {
       party.actors.forEach((a, i) => {
         const s = nearSpot(w, i), p = a.player;
+        a.falls = a.pain = a.peril = a.guardUntil = a.perilAt = a.moodAt = 0; a.fellAt = undefined; a.mood = null; a.retreat = false; // 換地圖重新判斷
         clearFlying(a); clearCorpse(a); p.x = s.x; p.y = s.y; p.action = null; a.goal = a.target = a.mercTarget = null; a.aiAt = 0; a.hits = new WeakSet();
         if (a.down === null) p.life = p.maxLife;
         const s0 = p.sprite; if (s0 && !s0.destroyed && !s0.parent) w.layer?.addChild?.(s0);
@@ -543,12 +659,14 @@ const actorsLib = (() => {
           if (a.W.merc) { a.F.moving = false; acting = a; try { step.call(a.F, dt, ZERO); } catch {} acting = null; p.life = 0; a.F.deathTime = a.down; }
           continue;
         }
+        a.pain = (a.pain || 0) * Math.exp(-dt / PAIN_SEC);
         takeHits(a, w, dt);
         if (p.life <= 0) { fall(a); continue; }
         p.life = Math.min(p.maxLife, p.life + ((p.regen || 0) + p.maxLife * 0.01) * dt);
         a.aiAt -= dt;
-        if (a.aiAt <= 0) { a.aiAt = 0.16 + Math.random() * 0.08; think(a, w); }
+        if (a.aiAt <= 0) { a.aiAt = (a.mood === "defensive" ? 0.1 : 0.16) + Math.random() * 0.08; think(a, w); }
         walk(a, w, dt);
+        try { weaponTurn(a, w); } catch (e) { a.reserve = null; try { backToMain(a); } catch {} emit("error", `隊友 ${a.cls} 換副手武器失敗：${e?.message || e}`); }
         a.owed += dt;
         // 負擔過重時合併步長（冷卻時間不會少算），隊友輪流分攤。飛行物最多隔一步就要動，不然看起來一頓一頓
         const turn = party.steps + party.actors.indexOf(a);
@@ -732,7 +850,7 @@ const actorsLib = (() => {
       dismiss();
       const g = getGame(), w = g?.world;
       if (!w || g.camp) return { ok: false, reason: "還沒進入關卡" };
-      const mine = party = { world: w, actors: [], opts: { xpShare: 0, skills: "balanced", reviveSec: REVIVE_SEC, damageTaken: 0.5, merc: true, ...opts }, steps: 0, ms: 0, avg: 0, every: 1, saveAt: 0, hardcore: g.save.mode === "hc" };
+      const mine = party = { world: w, since: w.time, actors: [], opts: { xpShare: 0, skills: "balanced", reviveSec: REVIVE_SEC, damageTaken: 0.5, merc: true, ...opts }, steps: 0, ms: 0, avg: 0, every: 1, saveAt: 0, hardcore: g.save.mode === "hc" };
       if (!hook(g)) { party = null; return { ok: false, reason: "遊戲版本不支援" }; }
       const save = copySave(g), failed = [];
       for (const m of members.slice(0, MAX_ACTORS)) {
@@ -756,7 +874,20 @@ const actorsLib = (() => {
       return saved;
     }
     // 換場後舊隊伍要到下一次繪製才收掉：不是這一場的就當作沒有，怪物強度才不會套到上一場的人數
-    const status = () => party && party.world === (getGame()?.world ?? party.world) ? { steps: party.steps, avgMs: +party.avg.toFixed(3), every: party.every, members: party.actors.map((a) => ({ cls: a.cls, level: a.F.level, xp: a.F.xp, gained: a.gained, life: Math.round(a.player.life), maxLife: Math.round(a.player.maxLife), down: a.down === null ? null : Math.max(0, Math.ceil(party.opts.reviveSec - a.down)), merc: !!a.W.merc?.standing, x: Math.round(a.player.x - party.world.player.x), y: Math.round(a.player.y - party.world.player.y), moving: a.moving, errors: [...a.errors], failed: a.failed || null })) } : null;
+    const status = () => party && party.world === (getGame()?.world ?? party.world) ? { steps: party.steps, avgMs: +party.avg.toFixed(3), every: party.every, members: party.actors.map((a) => ({ cls: a.cls, level: a.F.level, stance: stanceOf(a), mood: a.mood || null, peril: +(a.peril || 0).toFixed(2), xp: a.F.xp, gained: a.gained, life: Math.round(a.player.life), maxLife: Math.round(a.player.maxLife), down: a.down === null ? null : Math.max(0, Math.ceil(party.opts.reviveSec - a.down)), merc: !!a.W.merc?.standing, x: Math.round(a.player.x - party.world.player.x), y: Math.round(a.player.y - party.world.player.y), moving: a.moving, errors: [...a.errors], failed: a.failed || null })) } : null;
+
+    // 給 CLI 與問題回報看的完整狀態：每名隊友與傭兵這一場的傷害（傷害統計和主角分開記）
+    function report() {
+      const s = status();
+      if (!s) return null;
+      const damage = (meter) => {
+        const out = { own: 0, merc: 0, top: [] }, list = [...(meter?.list || [])].filter((x) => x.damage > 0).sort((a, b) => b.damage - a.damage);
+        for (const x of list) out[/^merc/i.test(String(x.key)) ? "merc" : "own"] += x.damage;
+        out.top = list.slice(0, 5).map((x) => ({ skill: String(x.key), damage: Math.round(x.damage) }));
+        return { ...out, own: Math.round(out.own), merc: Math.round(out.merc) };
+      };
+      return { ...s, seconds: Math.round(party.world.time - party.since), hero: damage(party.world.meter), members: s.members.map((m, i) => ({ ...m, secondSet: party.actors[i].reserve ? { casts: Object.keys(party.actors[i].reserve), used: party.actors[i].swapCasts || 0, inHand: !!party.actors[i].swap } : null, damage: damage(party.actors[i].W.meter) })) };
+    }
 
     // ── 營地走路：自己找繞得過去的路（遊戲的營地沒有給其他角色用的找路功能，走直線會卡在牆邊） ──
     const CELL_X = 20, CELL_Y = 14, ROUTE_NODES = 1500;
@@ -958,7 +1089,7 @@ const actorsLib = (() => {
     function bare(cls) {
       try { const worn = getGame()?.equippedOf?.(cls) || {}; return ["weapon", "head", "body", "gloves", "belt", "boots", "amulet", "ring1", "ring2"].filter((k) => !worn[k]?.base); } catch { return []; }
     }
-    const api = { prepare, roster, assemble, dismiss, commit, status, face, say, bare, startCamp, stopCamp, destroy, route,
+    const api = { prepare, roster, assemble, dismiss, commit, status, report, setStances: (map) => { if (party) party.opts.stance = { ...map }; }, face, say, bare, startCamp, stopCamp, destroy, route,
       // 營地角色現在的狀況（診斷與實機測試用）
       camp: () => campers && { heroes: campers.list.map((c) => ({ cls: c.h.cls, x: c.h.x, y: c.h.y, walking: !!c.goal, path: c.path?.length || 0, mode: c.walkMode, note: c.note })), mercs: campers.mercs.map((m) => ({ cls: m.p.cls, x: m.W.merc?.x, y: m.W.merc?.y, bad: !!m.bad })) } };
     return api;

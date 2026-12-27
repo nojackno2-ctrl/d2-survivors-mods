@@ -144,6 +144,14 @@ function fightTalk(ctx, api) {
   speak(api, cls, dice < 0.5 ? gearLines(cls) : dice < 0.7 && CLASS_LINES[cls] ? CLASS_LINES[cls] : LINES.idle);
 }
 
+// 每名隊友的戰鬥設定；沒選過就是智慧
+const STANCE_WORDS = {
+  smart: { word: ["智慧", "智慧", "Smart"], hint: ["智慧：看情況自動決定。打得贏就衝，血少、剛倒過或等級太低就退回你身邊", "智慧：看情况自动决定。打得赢就冲，血少、刚倒过或等级太低就退回你身边", "Smart: fights when it is safe, falls back to you when hurt, just revived or too low level"] },
+  aggressive: { word: ["好戰", "好战", "Attack"], hint: ["好戰：自己跑出去打怪，快倒了才退", "好战：自己跑出去打怪，快倒了才退", "Attack: runs ahead to fight and only backs off when nearly down"] },
+  defensive: { word: ["防禦", "防御", "Guard"], hint: ["防禦：待在你旁邊躲怪物，近戰職業會很少出手", "防御：待在你旁边躲怪物，近战职业会很少出手", "Guard: stays beside you and avoids monsters. Melee classes will rarely attack"] },
+};
+const nextStance = (v) => { const all = Object.keys(STANCE_WORDS); return all[(all.indexOf(v || "smart") + 1) % all.length]; };
+
 function readPick(api) {
   const p = api.storage.get("pick", null) || {};
   return {
@@ -151,6 +159,7 @@ function readPick(api) {
     mode: p.mode === "training" ? "training" : "normal",
     skills: p.skills === "focused" ? "focused" : "balanced",
     merc: p.merc !== false,
+    stance: Object.fromEntries(Object.entries(p.stance || {}).filter(([cls, v]) => CLASSES[cls] && STANCE_WORDS[v])),
   };
 }
 const available = (api, mode) => crew.roster({ includeFresh: mode === "training" });
@@ -199,7 +208,7 @@ function openScreen(api, openMerc) {
   if (typeof partyPanel !== "object") return false;
   const g = api.game.raw(), inFight = !g.camp;
   if (screen?.isOpen()) { screen.close(); release(); return true; }
-  const write = (change) => { const p = readPick(api); change(p); api.storage.set("pick", { members: tidy(p.members), mode: p.mode, skills: p.skills, merc: p.merc }); screen.update(model()); };
+  const write = (change) => { const p = readPick(api); change(p); api.storage.set("pick", { members: tidy(p.members), mode: p.mode, skills: p.skills, merc: p.merc, stance: p.stance }); screen.update(model()); };
   const parts = (p) => ({ named: p.members.filter((m) => m !== "random" && m !== "none"), dice: p.members.filter((m) => m === "random").length });
   const fill = (named, dice) => [...named, ...Array(Math.max(0, Math.min(SIZE - named.length, dice))).fill("random")].concat(Array(SIZE).fill("none")).slice(0, SIZE);
   const drawn = new Map(), portrait = (cls) => { if (!drawn.has(cls)) drawn.set(cls, crew.face?.(cls) || null); return drawn.get(cls); }; // 開一次畫面只截一次圖
@@ -207,16 +216,18 @@ function openScreen(api, openMerc) {
     const p = readPick(api), { named, dice } = parts(p), live = new Map((crew.status()?.members || []).map((m) => [m.cls, m]));
     const rows = crew.roster({ includeFresh: true }).map((x) => {
       const now = live.get(x.cls), usable = !x.fresh || p.mode === "training";
-      return { cls: x.cls, face: portrait(x.cls), name: className(api, x.cls), level: now?.level ?? x.level, merc: !!x.merc, state: named.includes(x.cls) ? "in" : usable ? "out" : "fresh",
-        status: now ? (now.down !== null ? tr(api, "倒地", "倒地", "Down") : tr(api, "出戰中", "出战中", "In battle")) : x.fresh ? tr(api, "限代練", "限代练", "Training only") : null };
+      const stance = STANCE_WORDS[p.stance[x.cls] || "smart"];
+      return { cls: x.cls, stance: now || usable ? { word: tr(api, ...stance.word), hint: tr(api, ...stance.hint) } : null, face: portrait(x.cls), name: className(api, x.cls), level: now?.level ?? x.level, merc: !!x.merc, state: named.includes(x.cls) ? "in" : usable ? "out" : "fresh",
+        status: now ? (now.down !== null ? tr(api, "倒地", "倒地", "Down") : tr(api, "出戰中", "出战中", "Active")) : !usable ? tr(api, "限代練", "限代练", "Training only") : null };
     });
     return { title: tr(api, "隊伍", "队伍", "Party"), self: { face: portrait(g.kit?.id), name: className(api, g.kit?.id), level: g.level ?? g.world?.player?.level ?? 1, cls: g.kit?.id }, rows, dice, mode: p.mode, skills: p.skills, merc: p.merc, inFight, mapSize: named.length + dice,
-      note: inFight ? tr(api, "更改後從下一場開始生效", "更改后从下一场开始生效", "Changes apply from the next run") : "" };
+      note: inFight ? tr(api, "換人下一場生效，戰鬥設定馬上生效", "换人下一场生效，战斗设定马上生效", "Members: next run. Tactics: right away") : "" };
   };
   screen = partyPanel.create({ game: g, document: api.game.document, lang: lang(api), tr: (tw, cn, en) => tr(api, tw, cn, en) });
   hold(api);
   const opened = screen.open(model(), {
     toggle: (cls) => write((p) => { const { named, dice } = parts(p); p.members = named.includes(cls) ? fill(named.filter((x) => x !== cls), dice) : named.length < SIZE ? fill([...named, cls], dice) : p.members; }),
+    stance: (cls) => { write((p) => { p.stance = { ...p.stance, [cls]: nextStance(p.stance[cls]) }; }); crew.setStances(readPick(api).stance); },
     random: () => write((p) => { const { named, dice } = parts(p); p.members = fill(named, dice + 1 > SIZE - named.length ? 0 : dice + 1); }),
     all: () => write((p) => { p.members = fill(available(api, p.mode).map((x) => x.cls).slice(0, SIZE), 0); }),
     none: () => write((p) => { p.members = fill([], 0); }),
@@ -244,11 +255,12 @@ function openMenu(api, openMerc) {
     + (ready < everyone.length ? tr(api, "\n選「代練」可以帶還沒練過的職業，從 1 級開始升級。", "\n选“代练”可以带还没练过的职业，从 1 级开始升级。", "\nTraining mode can also bring new classes from level 1.") : "");
   const opened = api.ui.openForm({
     title: tr(api, "隊伍", "队伍", "Party"),
-    note: note + (inFight ? tr(api, "\n更改後從下一場開始生效。", "\n更改后从下一场开始生效。", "\nChanges apply from the next run.") : ""),
+    note: note + (inFight ? tr(api, "\n換人下一場生效，戰鬥設定馬上生效。", "\n换人下一场生效，战斗设定马上生效。", "\nMembers change from the next run. Tactics change right away.") : ""),
     fields: [
       ...pick.members.map((value, i) => ({ key: "m" + i, label: tr(api, `隊友 ${i + 1}`, `队友 ${i + 1}`, `Teammate ${i + 1}`), options: members, value: members.some(([v]) => v === value) ? value : "random" })),
       { key: "mode", label: tr(api, "模式", "模式", "Mode"), value: pick.mode, options: [["normal", tr(api, "一般（隊友得一半經驗）", "一般（队友得一半经验）", "Normal (half experience)")], ["training", tr(api, "代練（隊友得全部經驗）", "代练（队友得全部经验）", "Training (full experience)")]] },
       { key: "skills", label: tr(api, "升級選技能", "升级选技能", "Skill picks"), value: pick.skills, options: [["balanced", tr(api, "均衡", "均衡", "Balanced")], ["focused", tr(api, "專精主力技能", "专精主力技能", "Focus main skill")]] },
+      { key: "stance", label: tr(api, "戰鬥設定", "战斗设定", "Tactics"), value: "keep", options: [["keep", tr(api, "維持各隊友目前的設定", "维持各队友目前的设定", "Keep each teammate's setting")], ...Object.entries(STANCE_WORDS).map(([v, x]) => [v, tr(api, `全部${x.word[0]}`, `全部${x.word[1]}`, `All: ${x.word[2]}`)])] },
       { key: "merc", label: tr(api, "隊友的傭兵", "队友的佣兵", "Teammates' mercenaries"), value: pick.merc ? "yes" : "no", options: [["yes", tr(api, "一起帶", "一起带", "Bring")], ["no", tr(api, "不帶", "不带", "Leave")]] },
     ],
     buttons: [
@@ -272,7 +284,9 @@ function openMenu(api, openMerc) {
     release();
     if (id === "merc") { openMerc(); return false; }
     if (id !== "go") return false;
-    api.storage.set("pick", { members: tidy(slots), mode: v.mode, skills: v.skills, merc: v.merc === "yes" });
+    const stance = STANCE_WORDS[v.stance] ? Object.fromEntries(Object.keys(CLASSES).map((c) => [c, v.stance])) : pick.stance;
+    api.storage.set("pick", { members: tidy(slots), mode: v.mode, skills: v.skills, merc: v.merc === "yes", stance });
+    crew.setStances(stance);
     return false;
   });
   if (!opened) release();
@@ -317,6 +331,7 @@ async function gather(api) {
     xpShare: pick.mode === "training" ? 1 : api.settings.get("normalXpShare"),
     skills: pick.skills,
     merc: pick.merc,
+    stance: readPick(api).stance,
     reviveSec: api.settings.get("reviveSec"),
     damageTaken: api.settings.get("teammateDamageTaken"),
   });
@@ -357,7 +372,7 @@ export default {
     render(api);
     if (state.last) fightTalk(ctx, api);
   },
-  diagnostics: () => { const camp = crew?.status() ? null : crew?.camp?.(); return crew?.status() || (camp ? { camp } : null); },
+  diagnostics: () => { const camp = crew?.status() ? null : crew?.camp?.(); return crew?.report() || (camp ? { camp } : null); },
   onCampEnd() { crew.stopCamp(); },
   onCampTick(ctx, api) {
     if (!campReady) campReady = crew.startCamp(); // 其他角色的外觀還沒載入完時再試

@@ -53,14 +53,14 @@
 存檔裡的其他職業變成隊友，不論打什麼模式都一起出戰。
 
 - 打開後，任務、恐怖層、圍城、工欲善其事和其他玩法都會帶隊友，進度照原版計算。按遊戲下方小面板的「隊伍」按鈕打開隊伍畫面，按一下就邀請或讓隊友離開。最多七名，連你一場八人；沒選過就隨機帶三名。
-- 隊友是你存檔裡的其他職業，用他們自己的裝備、技能和恰西升級戰鬥，輸出和你親自操作時相同。他們的傭兵也會上前作戰，光環照樣有效。
-- 隊友會自己走位、找目標和閃避，但不會離你太遠。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。
+- 隊友是你存檔裡的其他職業，用他們自己的裝備、技能和恰西升級戰鬥，輸出和你親自操作時相同。副手武器有戰嘯等技能時會自己換過去施放。傭兵也會上前作戰，光環照樣有效。
+- 隊友會自己走位、找目標和閃避。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。
+- 隊伍畫面可以分別設定每名隊友怎麼打，戰鬥中改也馬上生效。智慧（預設）：看情況自己決定進退。好戰：自己跑出去打怪。防禦：待在你旁邊躲怪物，近戰職業會很少出手。
 - 隊友不會換裝備。想調整裝備或技能，請切換到那個角色自己改。
 - 代練模式：用你主要在玩的職業帶小隻快速練等。隊友得到全部經驗，還沒練過的職業也能從 1 級加入。一般模式則得到一半經驗。
 - 隊友升級會自動選技能，可選「均衡」或「專精主力技能」。經驗、等級和技能會存回該角色，關掉 mod 也保留。
 - 工欲善其事也能帶隊友，怪物一樣會變強。這個模式原版就不給經驗，所以隊友也不會得到經驗。
-- 怪物會像《暗黑破壞神 2》多人遊戲一樣變強：每多一名隊友，血量多 50%，傷害多約 6%，數量多 10%。只算真的在場的隊友，下一場沒帶人就恢復原本的強度。
-- 三個數值都可以在設定調整。恐怖層有 10 分鐘時限，打不完時可以調低。
+- 怪物會像《暗黑破壞神 2》多人遊戲一樣變強：每多一名隊友，血量多 50%，傷害多約 6%，數量多 10%。只算在場的隊友，沒帶人就恢復原本強度。三個數值都能在設定調整，恐怖層打不完 10 分鐘時可以調低。
 - 隊友三不五時會說話：會互虧、鬥嘴，倒地被吐槽，還會抱怨你都不幫他換裝備。可以調整頻率或關閉。
 - 在營地時，其他角色和他們的傭兵會在你附近走動，也會站在倉庫或傳送點旁。點他們一樣可以切換角色。
 - 你和隊友得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用原版接著玩。
@@ -146,14 +146,14 @@ Ten bosses at once, wave after wave, each stronger than the last.
 Your other characters join you as teammates in every mode.
 
 - When on, teammates join quests, Terror tiers, sieges, crafting runs and other modes, with normal progress. Click the game's Party button to invite up to seven; the default is three random ones.
-- Teammates are the other classes in your save. With their own gear, skills and Charsi upgrades, they hit as hard as when you play them. Their mercenaries fight too, and auras work.
-- They move, aim and dodge on their own but stay near you. Portraits at the top left show life and level. A fallen teammate returns after 30 seconds with no penalty.
+- Teammates are the other classes in your save, with their own gear, skills and Charsi upgrades. They hit as hard as when you play them, cast shouts from the second weapon set and bring mercenaries.
+- They move, aim and dodge on their own. Portraits at the top left show life and level. A fallen teammate returns after 30 seconds with no penalty.
+- Set how each teammate fights in the party screen, even mid-battle. Smart (default) decides when to push or fall back, Attack runs ahead to fight, and Guard stays beside you and avoids monsters.
 - Teammates never change gear. To adjust gear or skills, switch to that character yourself.
 - Training mode lets your main character level others fast: teammates earn full experience, and new classes can join from level 1. Normal mode gives them half.
 - Teammates choose skills automatically when they level up. Experience, levels and skills are saved to that character and stay when the mod is off.
 - Teammates can join crafting runs too, and monsters get stronger as usual. The original game gives no experience there, so teammates earn none either.
-- Monsters scale like Diablo II multiplayer: each teammate adds 50% life, about 6% damage and 10% more monsters. Without teammates they are back to normal.
-- All three values can be changed in the settings. Terror tiers have a 10-minute limit, so lower them if you run out of time.
+- Monsters scale like Diablo II multiplayer: each teammate adds 50% life, about 6% damage and 10% more monsters. Lower the values in the settings if a Terror tier runs out of time.
 - Teammates talk now and then. They tease each other, mock whoever falls and complain that you never upgrade their gear. You can change how often or turn it off.
 - In camp your other characters and their mercenaries wander around near you and stop by the stash or waypoint. Click one to switch to it as usual.
 - Experience, levels, items and gold you and your teammates earn are saved, and the save keeps working in the original game.

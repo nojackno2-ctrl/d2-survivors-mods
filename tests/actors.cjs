@@ -226,7 +226,8 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     for (const k of ["kitOf", "newBuild", "heroOf", "applyRanks", "loadBuild", "replayHistory", "gearTotals", "activeGear", "classSheets", "wornLook", "plainLook", "levelCards", "weaponOf", "onlyPoints", "bankPoints", "placePoints", "takeCard", "snapshot", "label", "idleLook", "campStep"]) {
       assert.equal(typeof res.native[k], "function", `應解析出函式 ${k}`);
     }
-    console.log("✔ resolveNative 對真實遊戲檔找齊全部 21 個函式");
+    for (const k of ["gearCasts", "gearPassives", "castReady", "shoutEnds"]) assert.ok(res.native[k], "副手武器用的 " + k + " 找不到");
+    console.log("✔ resolveNative 對真實遊戲檔找齊全部 25 個函式");
   }
 
   // 2. chooseCard 規則
@@ -460,10 +461,63 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     // 傭兵：隊友附近有怪就上前打離傭兵最近的；那一步結束後隊友位置要還原
     W.merc.player = { x: W.player.x + 10, y: W.player.y }; const foe = { x: W.player.x + 220, y: W.player.y, life: 9, radius: 12, dead: false, rank: "normal" }; g.world.enemies.push(foe); g.world.time += 1; g.stepWorld(0.016);
     assert.ok(Math.hypot(steps.merc.x - foe.x, steps.merc.y - foe.y) < 60, "近戰傭兵要能打到怪：" + JSON.stringify(steps.merc)); assert.ok(Math.hypot(W.player.x - foe.x, W.player.y - foe.y) > 100, "隊友自己的位置不可被改掉");
+    // CLI 讀取的狀態：隊友、傭兵、主角的傷害分開列，而且能轉成 JSON
+    W.meter = { list: [{ key: "zeal", damage: 30 }, { key: "merc", damage: 5 }, { key: "aura", damage: 0 }] }; g.world.meter = { list: [{ key: "fireball", damage: 7 }] };
+    const rep = JSON.parse(JSON.stringify(a.report())); assert.deepEqual(rep.members[0].damage, { own: 30, merc: 5, top: [{ skill: "zeal", damage: 30 }, { skill: "merc", damage: 5 }] }); assert.equal(rep.hero.own, 7); assert.equal(rep.seconds, 1); assert.equal(a.status().hero, undefined, "每一步都會用到的狀態不可多算傷害");
     foe.dead = true; g.world.time += 1; g.stepWorld(0.016); assert.ok(Math.hypot(steps.merc.x - W.player.x, steps.merc.y - W.player.y) < 1, "沒有怪就跟著隊友");
     // 換地圖與收隊：飛在半空的東西要收掉
     const fly = { sprite: { visible: true, destroyed: false }, dead: false }; W.projectiles.push(fly); g.world.act = 1; g.stepWorld(0.016); assert.equal(fly.dead, true); assert.equal(fly.sprite.visible, false); assert.equal(W.projectiles.length, 0);
     a.destroy(); console.log("✔ 隊友輸出和本人一致的條件、傭兵上前作戰與換地圖清理通過");
+  }
+
+  // 4d. 戰鬥設定：好戰跑出去、防禦待在玩家旁邊躲怪、智慧看情況切換；戰鬥中改馬上生效
+  {
+    const { g, root, proto } = makeGame({ mode: "sc" }), stub = makeStubLoad(); proto.stepWorld = function () {}; const luck = Math.random; let seed = Number(process.env.SEED) || 7; Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647; // 巡邏方向固定，測試不看運氣
+    Object.assign(g.world, { projectiles: [], rings: [], zones: [], flashes: [], missiles: [], timers: [], corpses: [], pickups: [], kills: 0 });
+    const a = actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: stub.load });
+    g.hero = makeValidHero("amazon", 20, 20000, "multishot", 6); // 主角等級和隊友相近
+    assert.equal((await a.assemble([{ cls: "paladin" }], { stance: { paladin: "aggressive" }, damageTaken: 1, reviveSec: 5 })).ok, true);
+    const me = g.world.player, one = () => a.status().members[0], run = (sec) => { for (let i = 0; i < sec * 20; i++) { g.world.time += 0.05; g.stepWorld(0.05); } }, gap = () => Math.hypot(one().x, one().y);
+    const foe = (x, y, more) => ({ x: me.x + x, y: me.y + y, life: 9, radius: 12, dead: false, rank: "normal", damage: 0, ...more });
+    // 420 外的怪：平常不理，好戰會自己跑過去
+    g.world.enemies.push(foe(430, 0)); run(5); assert.equal(one().stance, "aggressive"); assert.ok(gap() > 330, "好戰要跑出去打：" + gap());
+    a.setStances({ paladin: "defensive" }); run(6); assert.equal(one().mood, "defensive"); assert.ok(gap() < 190, "防禦要回到玩家旁邊：" + gap());
+    g.world.enemies.length = 0; g.world.enemies.push(foe(120, 0), foe(130, 30), foe(125, -30)); run(3);
+    assert.ok(g.world.enemies.every((e) => Math.hypot(e.x - me.x - one().x, e.y - me.y - one().y) > 125) && gap() < 190, "防禦要離怪遠一點：" + JSON.stringify([one().x, one().y]));
+    const p0 = one(); run(1); assert.ok(Math.hypot(one().x - p0.x, one().y - p0.y) < 20, "安全的位置不可一直換");
+    // 智慧：沒設定就是智慧；打得贏就上，快死就退，倒過之後先待在玩家身邊
+    a.setStances({}); g.world.enemies.length = 0; g.world.enemies.push(foe(430, 0)); run(8); assert.equal(one().stance, "smart"); assert.equal(one().mood, "aggressive"); assert.ok(gap() > 330, "打得贏要上前：" + gap());
+    g.world.enemies[0].damage = 60; let fled = false; for (let i = 0; i < 40 && !fled; i++) { g.world.enemies[0].x = me.x + one().x + 20; g.world.enemies[0].y = me.y + one().y; run(0.1); fled = one().mood === "defensive"; } assert.ok(fled && one().down === null, "掉血太快要在倒地前就退"); g.world.enemies[0].damage = 0; run(6); assert.ok(one().down !== null || gap() < 200, "要退回玩家身邊：" + gap());
+    g.world.enemies.length = 0; run(1); for (let i = 0; i < 40 && one().down === null; i++) { g.world.enemies[0] = foe(one().x, one().y, { damage: 1e5 }); run(0.1); } g.world.enemies.length = 0; assert.notEqual(one().down, null); run(6); assert.equal(one().down, null); assert.equal(one().mood, "defensive", "剛復活先防禦"); run(130); assert.notEqual(one().mood, "defensive", "過一陣子要再上前");
+    // 怪物的 damage 已經含強度倍率 might，不可再乘一次（高層數會變成一碰就死）
+    { a.setStances({ paladin: "aggressive" }); run(2); let least = 1; for (let i = 0; i < 20; i++) { g.world.enemies[0] = foe(one().x + 20, one().y, { damage: 4, might: 5000 }); run(0.1); least = Math.min(least, one().life / one().maxLife); } assert.ok(least > 0.8 && least <= 1 && one().down === null, "傷害被多乘一次：" + least); g.world.enemies.length = 0; a.setStances({}); run(30); }
+    // 還沒受傷就看得出打不過：近戰先防禦；好戰殘血退回來要養到過半才再出去；換地圖重新判斷
+    g.world.enemies.length = 0; g.world.enemies.push(foe(300, 0, { damage: 300 })); run(3); assert.equal(one().mood, "defensive", "幾下就會打死自己的怪不可硬上"); assert.equal(one().life, one().maxLife); g.world.enemies.length = 0; run(30); assert.notEqual(one().mood, "defensive");
+    a.setStances({ paladin: "aggressive" }); g.world.enemies.push(foe(430, 0)); run(5); const near0 = gap(); assert.ok(near0 > 330);
+    g.world.enemies[0].damage = 40; let low = 1; for (let i = 0; i < 200 && low > 0.2; i++) { g.world.enemies[0].x = me.x + one().x + 20; g.world.enemies[0].y = me.y + one().y; run(0.1); low = one().life / one().maxLife; } g.world.enemies[0].damage = 0; g.world.enemies[0].x = me.x + 430; g.world.enemies[0].y = me.y;
+    assert.ok(low <= 0.2 && one().down === null, "low " + low); run(8); assert.ok(one().life / one().maxLife < 0.55 && gap() < 250, "殘血要待在玩家身邊養血：" + JSON.stringify([one().life, gap()])); run(50); assert.ok(gap() > 330, "養好再出去"); a.setStances({}); g.world.enemies.length = 0; run(3);
+    // 隔著牆的位置不選
+    a.setStances({ paladin: "defensive" }); run(3); const seen = [], x0 = one().x, side = x0 > 0 ? 1 : -1; g.world.walls.clearWay = (_x, _y, x) => { const good = (x - me.x - x0) * side >= 0; seen.push(good); return good; }; g.world.enemies.push(foe(x0 + 15 * side, one().y)); run(3); assert.ok(seen.includes(false) && (one().x - x0) * side >= -5, "牆另一邊不去：" + x0 + "→" + one().x); delete g.world.walls.clearWay; g.world.enemies.length = 0; a.setStances({}); run(3);
+    g.hero.level = 60; run(1); assert.equal(one().mood, "defensive", "等級差太多（代練小隻）要待在玩家身邊");
+    a.destroy(); Math.random = luck; console.log("✔ 好戰、防禦、智慧三種戰鬥設定通過");
+  }
+
+  // 4e. 副手武器：戰嘯快到期才換過去，放完馬上換回主武器；沒放成也會換回；玩家存檔裡的武器組不變
+  {
+    const { g, root, proto } = makeGame({ mode: "sc" }), stub = makeStubLoad(), ready = {}, ends = { battleOrders: -Infinity }; let fires = true, wearing = [];
+    Object.assign(g.world, { projectiles: [], rings: [], zones: [], flashes: [], missiles: [], timers: [], corpses: [], pickups: [] });
+    g.save.weaponSets = { paladin: { active: 1, weapon: { id: "cta", name: "戰爭召喚" } }, sorceress: { active: 2, weapon: { id: "main-wand" } } }; const before = JSON.stringify([g.save.weaponSets, g.save.equippedByClass]);
+    const src = FAKE_NATIVE_SRC.replace("import{kitOf,", "import{gearCasts,gearPassives,castReady,shoutEnds,kitOf,") + "x.autoSwapSources={...r,sources:gearCasts(gearTotals(r),e=>Object.hasOwn(aj,e),t=>Object.hasOwn(e,t),e=>Object.hasOwn(gearPassives,e))};l=(t,n,r)=>a[t].reduce((t,r)=>n(t,castReady(e,r)??0),r);aj={battleOrders:{kind:`buff`,ends:e=>shoutEnds(e).battleOrders}};";
+    const load = async (url) => { const m = await stub.load(url); return url.includes("native-test") ? { ...m, gearCasts: (gear, can) => (can("battleOrders") && gear.weapon?.id === "cta" ? { battleOrders: ["oskill:battleOrders"] } : {}), gearTotals: (x) => x, gearPassives: {}, castReady: (_w, s) => ready[s], shoutEnds: () => ends } : m; };
+    proto.stepWorld = function () { if (this === g) return; const id = this.equippedOf(this.hero.kit.id).weapon.id; wearing.push(this.hero.kit.id + ":" + id); if (id === "cta" && fires) { ready["oskill:battleOrders"] = this.world.time + 3; ends.battleOrders = this.world.time + 60; } };
+    const a = actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => src, importModule: load });
+    assert.equal((await a.assemble([{ cls: "paladin" }, { cls: "sorceress" }], {})).ok, true);
+    const run = (sec) => { wearing = []; for (let i = 0; i < sec * 20; i++) { g.world.time += 0.05; g.stepWorld(0.05); } return wearing.filter((x) => x.startsWith("paladin")).map((x) => x.slice(8)); }, set = () => a.report().members[0].secondSet;
+    let seen = run(3); assert.ok(seen.includes("cta"), "要換到副手放戰嘯"); assert.ok(seen.filter((x) => x === "cta").length <= 3, "放完馬上換回：" + seen.filter((x) => x === "cta").length); assert.equal(seen.at(-1), "pala-sword"); assert.deepEqual(set(), { casts: ["battleOrders"], used: 1, inHand: false });
+    assert.ok(wearing.filter((x) => x.startsWith("sorc")).every((x) => x === "sorceress:main-wand"), "存檔停在第二組時也用主武器"); assert.equal(a.report().members[1].secondSet, null);
+    assert.ok(!run(40).includes("cta"), "戰嘯還在就不換"); assert.ok(run(20).includes("cta"), "快到期再放一次"); assert.equal(set().used, 2);
+    fires = false; ends.battleOrders = -Infinity; seen = run(5); const held = seen.filter((x) => x === "cta").length; assert.ok(held > 30 && held < 50 && seen.at(-1) === "pala-sword", "放不出來兩秒就換回，而且先不再試：" + held);
+    assert.equal(JSON.stringify([g.save.weaponSets, g.save.equippedByClass]), before, "玩家存檔的武器組不可變"); a.destroy(); console.log("✔ 隊友使用副手武器並換回主武器通過");
   }
 
   // 4b. 營地找路：繞過牆、走不到就回 null、不穿牆角、時間有上限

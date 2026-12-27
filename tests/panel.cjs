@@ -37,7 +37,7 @@ const d2 = {
 };
 const game = { hud: { d2 }, camp: { art: { manifest: { waypoint: { background: "local-waypoint.png" } } } } };
 const model = { title: "隊伍", self: { name: "玩家", level: 20, cls: "Amazon" }, rows: Array.from({ length: 10 }, (_, i) => ({ cls: "class" + i, name: "隊友" + i, level: i + 1, state: i ? "out" : "in" })), mode: "normal", skills: "balanced", merc: true, mapSize: 2 };
-const handlers = { toggle: cls => calls.push(["toggle", cls]), all: () => calls.push(["all"]), none: () => calls.push(["none"]), random: () => calls.push(["random"]), setMode: v => calls.push(["mode", v]), setSkills: v => calls.push(["skills", v]), setMerc: v => calls.push(["merc", v]), mercenaryScreen: () => calls.push(["screen"]), close: () => calls.push(["close"]) };
+const handlers = { stance: cls => calls.push(["stance", cls]), toggle: cls => calls.push(["toggle", cls]), all: () => calls.push(["all"]), none: () => calls.push(["none"]), random: () => calls.push(["random"]), setMode: v => calls.push(["mode", v]), setSkills: v => calls.push(["skills", v]), setMerc: v => calls.push(["merc", v]), mercenaryScreen: () => calls.push(["screen"]), close: () => calls.push(["close"]) };
 const ui = panelLib.create({ game, document: doc, lang: "zh-TW" });
 const find = id => doc.body.querySelectorAll("[data-party-focus]").find(el => el.dataset.partyFocus === id);
 assert.equal(ui.open(model, handlers), true);
@@ -51,6 +51,7 @@ assert.equal(doc.body.querySelectorAll("[data-party-focus]").filter(x => x.datas
 find("row:class0").onclick(); find("all").onclick(); find("none").onclick(); find("random").onclick(); find("mode").onclick(); find("skills").onclick(); find("merc").onclick(); find("mercScreen").onclick();
 assert.deepEqual(calls.slice(0, 8), [["toggle", "class0"], ["all"], ["none"], ["random"], ["mode", "training"], ["skills", "focused"], ["merc", false], ["screen"]]);
 find("down").onclick(); assert.ok(find("row:class7")); assert.equal(find("row:class0"), undefined);
+assert.equal(find("stance:class7"), undefined); ui.update({ ...model, rows: model.rows.map((r) => r.cls === "class7" ? { ...r, stance: { word: "智慧", hint: "看情況" } } : r) }); find("stance:class7").onclick(); assert.deepEqual(calls.pop(), ["stance", "class7"]); ui.update(model);
 find("row:class7").focus(); ui.update({ ...model, mode: "training" });
 assert.equal(doc.activeElement.dataset.partyFocus, "row:class7"); assert.ok(find("row:class7"));
 assert.equal(doc.dispatch("keyup", { key: "w" }).stopped, false, "放開按鍵要讓遊戲知道"); assert.equal(doc.dispatch("keydown", { key: "w" }).stopped, true);
