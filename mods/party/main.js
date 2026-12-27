@@ -11,42 +11,60 @@ const CLASSES = {
   barbarian: { "zh-TW": "野蠻人", "zh-CN": "野蛮人", en: "Barbarian" },
   druid: { "zh-TW": "德魯伊", "zh-CN": "德鲁伊", en: "Druid" },
   assassin: { "zh-TW": "刺客", "zh-CN": "刺客", en: "Assassin" },
-  warlock: { "zh-TW": "Warlock", "zh-CN": "Warlock", en: "Warlock" },
+  warlock: { "zh-TW": "術士", "zh-CN": "术士", en: "Warlock" },
 };
-// 台詞：每句依序是繁體、簡體、英文
+// 台詞：每句依序是繁體、簡體、英文。風格是互虧與抱怨（使用者 2026-12-27），不用髒話，也不拿族群、外貌、性別開玩笑
 const LINES = {
-  start: [["出發！", "出发！", "Let's go!"], ["大家跟緊一點", "大家跟紧一点", "Stay close, everyone"], ["這次換我先衝", "这次换我先冲", "I'm going in first this time"], ["藥水都帶了吧？", "药水都带了吧？", "Everyone got potions?"], ["老規矩，掉寶各憑本事", "老规矩，掉宝各凭本事", "Usual rules, loot is fair game"]],
-  idle: [["怎麼這麼多怪啊", "怎么这么多怪啊", "Why are there so many of them?"], ["左邊交給我", "左边交给我", "I've got the left"], ["有人看到我的箭嗎", "有人看到我的箭吗", "Has anyone seen my arrows?"], ["這層的怪好硬", "这层的怪好硬", "Monsters here are tough"], ["剛剛那下好痛", "刚刚那下好痛", "That last hit really hurt"], ["打完這場我要整理倉庫", "打完这场我要整理仓库", "I'm sorting my stash after this"], ["地上那個是誰的？", "地上那个是谁的？", "Whose drop is that?"], ["誰把門踢開的", "谁把门踢开的", "Who kicked the door open?"], ["我覺得今天會掉好東西", "我觉得今天会掉好东西", "I have a good feeling about drops today"], ["慢一點，等等我", "慢一点，等等我", "Slow down, wait for me"], ["這裡我來過", "这里我来过", "I've been here before"], ["有點餓了", "有点饿了", "I'm getting hungry"]],
-  boss: [["大的來了！", "大的来了！", "Big one incoming!"], ["集火頭目！", "集火头目！", "Focus the boss!"], ["這隻看起來不好惹", "这只看起来不好惹", "That one looks mean"], ["別站在一起！", "别站在一起！", "Spread out!"]],
-  bossDead: [["倒了！看看掉什麼", "倒了！看看掉什么", "It's down! Check the drops"], ["漂亮！", "漂亮！", "Nice!"], ["就這樣？", "就这样？", "Is that all?"], ["拜託來件好的", "拜托来件好的", "Please be something good"]],
-  hurt: [["救命啊！", "救命啊！", "Help!"], ["我快不行了", "我快不行了", "I'm not going to make it"], ["藥水！誰有藥水！", "药水！谁有药水！", "Potion! Anyone got a potion?"], ["掩護我一下", "掩护我一下", "Cover me!"]],
-  down: [["我先躺一下……", "我先躺一下……", "I'll just lie down for a bit..."], ["你們先走……", "你们先走……", "Go on without me..."], ["可惡，大意了", "可恶，大意了", "Damn, I got careless"]],
-  friendDown: [["有人倒了！", "有人倒了！", "Someone's down!"], ["撐住，馬上回來", "撑住，马上回来", "Hang on, they'll be back"], ["我幫你報仇！", "我帮你报仇！", "I'll avenge you!"]],
-  rise: [["我回來了！", "我回来了！", "I'm back!"], ["剛剛那次不算", "刚刚那次不算", "That one didn't count"], ["好，再來一次", "好，再来一次", "Alright, round two"]],
-  level: [["升級了！", "升级了！", "Level up!"], ["感覺變強了", "感觉变强了", "I feel stronger"], ["新技能，試試看", "新技能，试试看", "New skill, let me try it"]],
-  grats: [["恭喜升級！", "恭喜升级！", "Grats!"], ["不錯喔", "不错哦", "Nice one"], ["快追上我了", "快追上我了", "You're catching up to me"]],
-  player: [["撐住！我們來了", "撑住！我们来了", "Hold on, we're coming!"], ["快喝水！", "快喝水！", "Drink a potion!"], ["保護隊長！", "保护队长！", "Protect the leader!"]],
-  clear: [["收工！", "收工！", "All done!"], ["下一場下一場", "下一场下一场", "Next one, next one"], ["合作愉快", "合作愉快", "Good teamwork"], ["回去修裝備囉", "回去修装备啰", "Time to repair"]],
-  camp: [["有人要一起推層嗎？", "有人要一起推层吗？", "Anyone up for a run?"], ["等我整理一下倉庫", "等我整理一下仓库", "Give me a sec, sorting my stash"], ["剛剛那隻頭目好硬", "刚刚那只头目好硬", "That last boss was rough"], ["我先補個藥水", "我先补个药水", "Grabbing potions first"], ["這把武器終於洗到了", "这把武器终于洗到了", "Finally rolled this weapon"], ["差一點就升級了", "差一点就升级了", "So close to leveling up"], ["出發前記得修裝", "出发前记得修装", "Repair before we leave"], ["凱恩又在講故事了", "凯恩又在讲故事了", "Cain is telling stories again"], ["基德的東西都好貴", "基德的东西都好贵", "Gheed's prices are a crime"], ["今天天氣不錯", "今天天气不错", "Nice weather today"]],
+  start: [["又來？我才剛坐下", "又来？我才刚坐下", "Again? I just sat down"], ["先說好，死了別怪我", "先说好，死了别怪我", "For the record, dying isn't my fault"], ["這次誰先倒誰請客", "这次谁先倒谁请客", "First one down buys dinner"], ["藥水有帶吧？上次是誰忘記的", "药水有带吧？上次是谁忘记的", "Got potions? Remember who forgot last time"], ["掉寶各憑本事，手慢別哭", "掉宝各凭本事，手慢别哭", "Loot is fair game. No crying"], ["拜託這次有點隊形", "拜托这次有点队形", "Can we try a formation this time?"], ["我只是來領經驗的", "我只是来领经验的", "I'm only here for the experience"]],
+  idle: [["這怪是批發的嗎", "这怪是批发的吗", "Did someone buy these monsters in bulk?"], ["有人在打嗎？還是只有我", "有人在打吗？还是只有我", "Is anyone else fighting or just me?"], ["我不是在摸魚，我在控場", "我不是在摸鱼，我在控场", "I'm not slacking, I'm crowd control"], ["剛剛那下是誰引的", "刚刚那下是谁引的", "Okay, who pulled that?"], ["又掉這種垃圾", "又掉这种垃圾", "More junk. Wonderful"], ["隊長你走位認真的嗎", "队长你走位认真的吗", "Boss, is that really your footwork?"], ["加班費怎麼算", "加班费怎么算", "So how does overtime pay work here?"], ["我的血條不是裝飾品", "我的血条不是装饰品", "My health bar isn't decoration"], ["這層的怪是吃什麼長大的", "这层的怪是吃什么长大的", "What do they feed these things?"], ["可以慢一點嗎，我腿短", "可以慢一点吗，我腿短", "Slow down, I have short legs"], ["我先說，那件是我的", "我先说，那件是我的", "Calling it now, that drop is mine"], ["你們特效關小一點好嗎", "你们特效关小一点好吗", "Could you all turn the effects down?"], ["打這麼久，連個符文都沒有", "打这么久，连个符文都没有", "All this and not a single rune"], ["我媽叫我回家吃飯了", "我妈叫我回家吃饭了", "My mom says dinner's ready"]],
+  boss: [["大的來了，隊長先上", "大的来了，队长先上", "Big one! After you, boss"], ["這隻我不熟，你們認識嗎", "这只我不熟，你们认识吗", "I don't know this one. Friend of yours?"], ["別站一起！講幾次了", "别站一起！讲几次了", "Spread out! How many times?"], ["我突然想到倉庫沒關", "我突然想到仓库没关", "I think I left my stash open"], ["打贏算我的，打輸算你們的", "打赢算我的，打输算你们的", "If we win it was me. If not, it was you"]],
+  bossDead: [["就這？我還沒出力", "就这？我还没出力", "That's it? I wasn't even trying"], ["最後一下是我打的喔", "最后一下是我打的哦", "Last hit was mine, by the way"], ["掉這什麼東西，退錢", "掉这什么东西，退钱", "What kind of drop is this? Refund"], ["我就說我很強吧", "我就说我很强吧", "Told you I'm good"], ["長那麼大隻，結果掉這個", "长那么大只，结果掉这个", "That big and this is all it drops"]],
+  hurt: [["有人要管我一下嗎！", "有人要管我一下吗！", "Hello? Anyone going to help?"], ["怎麼全部都打我", "怎么全部都打我", "Why is everything hitting me?"], ["我快死了，你們繼續聊", "我快死了，你们继续聊", "I'm dying. No, please, keep chatting"], ["補師呢？喔，我們沒有補師", "治疗呢？哦，我们没有治疗", "Where's the healer? Oh right, we have none"], ["我的血呢？剛剛還在的", "我的血呢？刚刚还在的", "Where did my health go? It was right here"]],
+  down: [["我沒倒，我在躺平", "我没倒，我在躺平", "I'm not down, I'm resting"], ["剛剛延遲啦", "刚刚延迟啦", "That was lag"], ["是地板太滑", "是地板太滑", "The floor was slippery"], ["記得幫我撿裝", "记得帮我捡装", "Pick up my loot, will you?"], ["叫你們看一下我，看了嗎", "叫你们看一下我，看了吗", "I said watch me. Did you?"]],
+  friendDown: [["又躺了，床都幫你鋪好了", "又躺了，床都帮你铺好了", "Down again? We made your bed"], ["說好的很強呢", "说好的很强呢", "What happened to 'I'm good'?"], ["他請客，大家記住了", "他请客，大家记住了", "Dinner's on that one. Remember it"], ["少一個人分裝，讚", "少一个人分装，赞", "One less person to share loot with"], ["躺好，別擋路", "躺好，别挡路", "Lie still, you're blocking the way"], ["三十秒後見，不急", "三十秒后见，不急", "See you in a bit. No rush"]],
+  rise: [["剛剛那次不算", "刚刚那次不算", "That one didn't count"], ["有人想我嗎？沒有？好", "有人想我吗？没有？好", "Miss me? No? Okay"], ["我裝備還在吧？", "我装备还在吧？", "My gear's still here, right?"], ["誰剛剛說躺好的", "谁刚刚说躺好的", "Who told me to lie still?"]],
+  level: [["升級了，請叫我前輩", "升级了，请叫我前辈", "Leveled up. Show some respect"], ["變強了，要漲價了", "变强了，要涨价了", "Stronger now. My rates just went up"], ["終於！我以為壞掉了", "终于！我以为坏掉了", "Finally! I thought it was broken"]],
+  grats: [["恭喜，還是很菜", "恭喜，还是很菜", "Grats. Still bad, though"], ["喔，那你可以站前面了", "哦，那你可以站前面了", "Great, now you can stand in front"], ["有升有差嗎", "有升有差吗", "Does it make a difference?"], ["別得意，還有得練", "别得意，还有得练", "Don't get cocky, long way to go"]],
+  player: [["隊長喝水啦！在省什麼", "队长喝水啦！在省什么", "Boss, drink! What are you saving it for?"], ["隊長倒了誰付錢", "队长倒了谁付钱", "If the boss dies, who pays us?"], ["隊長你在表演嗎", "队长你在表演吗", "Boss, is this part of the show?"], ["快救隊長，雖然是自己衝進去的", "快救队长，虽然是自己冲进去的", "Save the boss! Even if they ran in alone"]],
+  clear: [["收工，誰都別再叫我", "收工，谁都别再叫我", "Done. Nobody call me again"], ["我全場最佳，沒意見吧", "我全场最佳，没意见吧", "I was the MVP. No objections? Good"], ["下一場可以休息了吧？喔不行", "下一场可以休息了吧？哦不行", "Break time? No? Okay"], ["打完了，剛剛誰在混", "打完了，刚刚谁在混", "Done. So who was slacking?"]],
+  camp: [["又站在這裡發呆", "又站在这里发呆", "Standing around again, are we?"], ["倉庫滿成這樣還撿", "仓库满成这样还捡", "Stash is full and we're still looting"], ["基德根本是強盜", "基德根本是强盗", "Gheed is just a robber with a stall"], ["凱恩那個故事我聽第八遍了", "凯恩那个故事我听第八遍了", "Cain's told me that story eight times"], ["恰西收費比頭目還狠", "恰西收费比头目还狠", "Charsi's prices hit harder than bosses"], ["隊長又在挑裝備，先睡了", "队长又在挑装备，先睡了", "Boss is comparing gear. Good night"], ["這火堆我顧很久了", "这火堆我顾很久了", "I've been watching this fire for ages"], ["今天可以準時下班嗎", "今天可以准时下班吗", "Any chance we finish on time today?"], ["差一點就升級，差一年", "差一点就升级，差一年", "Almost leveled up. Just a year to go"], ["誰又把流浪者惹毛了", "谁又把流浪者惹毛了", "Who annoyed the Wanderer again?"]],
+  // 抱怨隊長都不幫他換裝（隊友不會自己換）
+  gear: [["隊長，我這件穿幾年了你知道嗎", "队长，我这件穿几年了你知道吗", "Boss, do you know how old this gear is?"], ["好裝都給你自己，我懂", "好装都给你自己，我懂", "You keep all the good stuff. I get it"], ["倉庫那麼多件，給我一件會怎樣", "仓库那么多件，给我一件会怎样", "A stash full of gear and none for me?"], ["我不是弱，我是沒裝備", "我不是弱，我是没装备", "I'm not weak, I'm underdressed"], ["隊長換新裝了，那我的呢", "队长换新装了，那我的呢", "New gear for the boss. And me?"], ["這身出去我都不好意思", "这身出去我都不好意思", "I'm embarrassed to be seen in this"], ["賣給基德都不留給我是吧", "卖给基德都不留给我是吧", "So you'd rather sell it to Gheed?"], ["切過來幫我換一下很難嗎", "切过来帮我换一下很难吗", "Is it that hard to switch over and dress me?"]],
+  // 真的有空格時說的：{slot}＝空著的部位、{n}＝空幾格
+  bare: [["隊長，我沒有{slot}，你有看到嗎", "队长，我没有{slot}，你有看到吗", "Boss, I have no {slot}. Did you notice?"], ["我身上空了 {n} 格，打什麼打", "我身上空了 {n} 格，打什么打", "I have {n} empty slots. Fight with what?"], ["別人缺神裝，我缺{slot}", "别人缺神装，我缺{slot}", "Others want better gear. I want any {slot}"]],
+  // 代練時還小隻的說的
+  small: [["我才幾等，你帶我來這？", "我才几级，你带我来这？", "I'm this low and you brought me here?"], ["我負責加油，你們加油", "我负责加油，你们加油", "I'll cheer. You do the rest"], ["躺著也升級，真香", "躺着也升级，真香", "Leveling while doing nothing. Lovely"], ["那隻看我一眼我就會死", "那只看我一眼我就会死", "If that one looks at me, I'm dead"], ["謝謝大哥大姐，大哥大姐辛苦了", "谢谢大哥大姐，大哥大姐辛苦了", "Thank you, seniors. Keep up the good work"]],
 };
 const CLASS_LINES = {
-  amazon: [["箭雨伺候！", "箭雨伺候！", "Let it rain arrows!"], ["距離就是安全", "距离就是安全", "Distance is safety"]],
-  sorceress: [["別擋我的火牆", "别挡我的火墙", "Stay out of my fire wall"], ["有點冷，生個火吧", "有点冷，生个火吧", "Bit chilly, let's light a fire"]],
-  necromancer: [["別浪費屍體", "别浪费尸体", "Don't waste the corpses"], ["我的骷髏比你聽話", "我的骷髅比你听话", "My skeletons listen better than you"]],
-  paladin: [["聖光與我們同在", "圣光与我们同在", "The Light is with us"], ["站到我的靈氣裡", "站到我的灵气里", "Get inside my aura"]],
-  barbarian: [["哈哈哈！再來！", "哈哈哈！再来！", "Hahaha! More!"], ["我聽不見，我在旋風斬", "我听不见，我在旋风斩", "Can't hear you, I'm whirlwinding"]],
-  druid: [["我的狼餓了", "我的狼饿了", "My wolves are hungry"], ["大自然會記住這筆帳", "大自然会记住这笔账", "Nature remembers"]],
-  assassin: [["你們沒看到我吧？", "你们没看到我吧？", "You didn't see me, right?"], ["陷阱放好了，別踩", "陷阱放好了，别踩", "Traps set, watch your step"]],
-  warlock: [["代價我來付", "代价我来付", "I'll pay the price"], ["噓，他們在低語", "嘘，他们在低语", "Shh, they're whispering"]],
+  amazon: [["站遠一點打叫智慧", "站远一点打叫智慧", "Fighting from far away is called wisdom"], ["誰踩斷我的箭，賠錢", "谁踩断我的箭，赔钱", "Who stepped on my arrows? Pay up"], ["近戰的都還好嗎？我很好", "近战的都还好吗？我很好", "How's melee doing? I'm great"]],
+  sorceress: [["燒到自己人不算我的", "烧到自己人不算我的", "Friendly fire isn't my department"], ["我一個人清完，你們拍照？", "我一个人清完，你们拍照？", "I clear the room and you take pictures?"], ["別靠近我，會熱", "别靠近我，会热", "Don't stand close. It gets hot"]],
+  necromancer: [["骷髏都比你們準時", "骷髅都比你们准时", "My skeletons are more punctual than you"], ["你倒了我會好好利用的", "你倒了我会好好利用的", "If you fall, I'll put you to good use"], ["屍體別亂丟，那是材料", "尸体别乱丢，那是材料", "Don't waste corpses. Those are supplies"]],
+  paladin: [["靈氣是免費的，但請心存感激", "灵气是免费的，但请心存感激", "The aura is free. Gratitude is not"], ["我在禱告，不是發呆", "我在祷告，不是发呆", "I'm praying, not zoning out"], ["願聖光原諒你的走位", "愿圣光原谅你的走位", "May the Light forgive your footwork"]],
+  barbarian: [["戰術？衝就對了", "战术？冲就对了", "Tactics? Just charge"], ["我喊這麼大聲你們還跟不上", "我喊这么大声你们还跟不上", "I'm this loud and you still can't keep up?"], ["想太多會掉血", "想太多会掉血", "Thinking costs health"]],
+  druid: [["我的狼都看不下去了", "我的狼都看不下去了", "Even my wolves can't watch this"], ["別摸熊，牠記仇", "别摸熊，它记仇", "Don't pet the bear. It holds grudges"], ["我變身不是為了可愛", "我变身不是为了可爱", "I don't shapeshift to look cute"]],
+  assassin: [["我一直都在，是你們沒發現", "我一直都在，是你们没发现", "I was here all along. You just missed me"], ["陷阱寫了別踩，還是有人踩", "陷阱写了别踩，还是有人踩", "The sign said trap. Someone still stepped in"], ["隱身中，別跟我講話", "隐身中，别跟我讲话", "I'm in stealth. Stop talking to me"]],
+  warlock: [["惡魔都比你們好溝通", "恶魔都比你们好沟通", "Demons are easier to work with"], ["代價我付，帳單寄給隊長", "代价我付，账单寄给队长", "I pay the price. The bill goes to the boss"], ["牠們在低語，說你很菜", "它们在低语，说你很菜", "They whisper. They say you're bad at this"]],
 };
-const CAMP_TALK = [
-  [["換嗎？我有多的戒指", "换吗？我有多的戒指", "Trade? I have a spare ring"], ["先讓我看看屬性", "先让我看看属性", "Let me see the stats first"]],
-  [["你這身裝備哪來的", "你这身装备哪来的", "Where did you get that gear?"], ["打了一百場才掉", "打了一百场才掉", "Took me a hundred runs"]],
-  [["昨天差點打贏超級巴爾", "昨天差点打赢超级巴尔", "Almost beat Uber Baal yesterday"], ["差點是差多少？", "差点是差多少？", "How close is almost?"]],
-  [["倉庫又滿了", "仓库又满了", "My stash is full again"], ["你該賣一賣了", "你该卖一卖了", "Maybe sell something"]],
-  [["今天要打幾層？", "今天要打几层？", "How many tiers today?"], ["打到你叫救命為止", "打到你叫救命为止", "Until you beg to stop"]],
-  [["誰拿了我的藥水", "谁拿了我的药水", "Who took my potions?"], ["不是我", "不是我", "Wasn't me"]],
+// 兩個人鬥嘴：第一句，另一個人接第二句
+const FIGHT_TALK = [
+  [["你剛剛是不是在旁邊看", "你刚刚是不是在旁边看", "Were you just standing there watching?"], ["我在觀察敵情", "我在观察敌情", "I was observing the enemy"]],
+  [["那隻是我先看到的", "那只是我先看到的", "I saw that one first"], ["那你倒是打啊", "那你倒是打啊", "Then hit it"]],
+  [["幫我擋一下", "帮我挡一下", "Cover me for a sec"], ["我也在找人擋", "我也在找人挡", "I was about to ask you"]],
+  [["我這場輸出很高吧", "我这场输出很高吧", "My damage is great this run"], ["你說站著不動那段嗎", "你说站着不动那段吗", "You mean the part where you stood still?"]],
+  [["可以不要引那麼多嗎", "可以不要引那么多吗", "Could you stop pulling so many?"], ["是牠們自己喜歡我", "是它们自己喜欢我", "I can't help being popular"]],
+  [["等等，我在撿東西", "等等，我在捡东西", "Wait, I'm looting"], ["難怪你都活最久", "难怪你都活最久", "So that's why you always survive"]],
 ];
+const CAMP_TALK = [
+  [["換嗎？我有多的戒指", "换吗？我有多的戒指", "Trade? I have a spare ring"], ["你上次也這樣說，是垃圾", "你上次也这样说，是垃圾", "You said that last time. It was junk"]],
+  [["你這身裝備哪來的", "你这身装备哪来的", "Where did you get that gear?"], ["打了一百場，你躺了九十場", "打了一百场，你躺了九十场", "A hundred runs. You were down for ninety"]],
+  [["昨天差點打贏超級巴爾", "昨天差点打赢超级巴尔", "Almost beat Uber Baal yesterday"], ["差點是差一整條血嗎", "差点是差一整条血吗", "Almost as in one entire health bar?"]],
+  [["倉庫又滿了", "仓库又满了", "My stash is full again"], ["你那叫資源回收場", "你那叫资源回收站", "That's not a stash, it's a landfill"]],
+  [["今天要打幾層？", "今天要打几层？", "How many tiers today?"], ["打到你叫救命為止", "打到你叫救命为止", "Until you beg to stop"]],
+  [["誰拿了我的藥水", "谁拿了我的药水", "Who took my potions?"], ["喝完了，謝謝", "喝完了，谢谢", "Already drank them. Thanks"]],
+  [["我覺得我變強了", "我觉得我变强了", "I think I've gotten stronger"], ["那是大家在幫你", "那是大家在帮你", "That's the rest of us carrying you"]],
+  [["隊長什麼時候發薪水", "队长什么时候发薪水", "When is payday?"], ["你先把欠的藥水錢還來", "你先把欠的药水钱还来", "Pay back the potions you owe first"]],
+];
+const SLOTS = { weapon: ["武器", "武器", "weapon"], head: ["頭盔", "头盔", "helmet"], body: ["盔甲", "盔甲", "armor"], gloves: ["手套", "手套", "gloves"], belt: ["腰帶", "腰带", "belt"], boots: ["鞋子", "鞋子", "boots"], amulet: ["項鍊", "项链", "amulet"], ring1: ["戒指", "戒指", "ring"], ring2: ["第二個戒指", "第二个戒指", "second ring"] };
 let campReady = true;
 const SIZE = 7; // 連自己一場八人
 let state = null;
@@ -69,6 +87,13 @@ function speak(api, cls, list, { force = false } = {}) {
   talk.at = now; talk.last = line[0];
   return true;
 }
+// 抱怨裝備：身上真的有空格就照實說缺什麼，沒有才說一般的
+function gearLines(cls) {
+  const empty = crew.bare?.(cls) || [];
+  if (!empty.length) return LINES.gear;
+  const slot = SLOTS[pickOne(empty)];
+  return LINES.bare.map((line) => line.map((x, i) => x.replace("{slot}", slot[i]).replace("{n}", empty.length)));
+}
 const standing = () => (state?.last || []).filter((m) => m.down === null).map((m) => m.cls);
 function banter(api) {
   const now = Date.now();
@@ -85,7 +110,7 @@ function campTalk(ctx, api) {
   if (who.length > 1 && Math.random() < 0.4) {
     const pair = pickOne(CAMP_TALK);
     if (speak(api, who[0], [pair[0]])) talk.reply = { cls: who[1], line: pair[1], at: Date.now() + 3200 };
-  } else speak(api, who[0], Math.random() < 0.3 && CLASS_LINES[who[0]] ? CLASS_LINES[who[0]] : LINES.camp);
+  } else { const dice = Math.random(); speak(api, who[0], dice < 0.3 ? gearLines(who[0]) : dice < 0.5 && CLASS_LINES[who[0]] ? CLASS_LINES[who[0]] : LINES.camp); }
 }
 // 依戰況反應；沒事發生時偶爾閒聊
 function fightTalk(ctx, api) {
@@ -94,7 +119,10 @@ function fightTalk(ctx, api) {
   const other = (cls) => pickOne(up.filter((c) => c !== cls).length ? up.filter((c) => c !== cls) : up);
   for (const m of state.last) {
     const was = s[m.cls] || (s[m.cls] = { level: m.level, down: m.down !== null, hurt: false });
-    if (m.down !== null && !was.down) speak(api, m.cls, LINES.down, { force: true }) || speak(api, other(m.cls), LINES.friendDown, { force: true });
+    if (m.down !== null && !was.down) { // 倒地的先嘴硬，旁邊的人再吐槽
+      if (!speak(api, m.cls, LINES.down, { force: true })) speak(api, other(m.cls), LINES.friendDown, { force: true });
+      else if (up.length && Math.random() < 0.7) talk.reply = { cls: other(m.cls), line: pickOne(LINES.friendDown), at: Date.now() + 2500 };
+    }
     else if (m.down === null && was.down) speak(api, m.cls, LINES.rise, { force: true });
     else if (m.level > was.level) { if (speak(api, m.cls, LINES.level) && Math.random() < 0.5 && up.length > 1) talk.reply = { cls: other(m.cls), line: pickOne(LINES.grats), at: Date.now() + 2500 }; }
     const low = m.down === null && m.life < m.maxLife * 0.3;
@@ -109,7 +137,11 @@ function fightTalk(ctx, api) {
   const danger = ctx.playerLifeRatio > 0 && ctx.playerLifeRatio < 0.3;
   if (danger && !s.danger) speak(api, pickOne(up), LINES.player);
   s.danger = danger;
-  if (banter(api)) { const cls = pickOne(up); speak(api, cls, Math.random() < 0.35 && CLASS_LINES[cls] ? CLASS_LINES[cls] : LINES.idle); }
+  if (!banter(api)) return;
+  const cls = pickOne(up), me = state.last.find((m) => m.cls === cls), small = state.pick?.mode === "training" && me?.level < 60, dice = Math.random();
+  if (small && dice < 0.6) return void speak(api, cls, LINES.small);
+  if (up.length > 1 && dice < 0.35) { const pair = pickOne(FIGHT_TALK); if (speak(api, cls, [pair[0]])) talk.reply = { cls: other(cls), line: pair[1], at: Date.now() + 2800 }; return; }
+  speak(api, cls, dice < 0.5 ? gearLines(cls) : dice < 0.7 && CLASS_LINES[cls] ? CLASS_LINES[cls] : LINES.idle);
 }
 
 function readPick(api) {
@@ -176,7 +208,7 @@ function openScreen(api, openMerc) {
     const rows = crew.roster({ includeFresh: true }).map((x) => {
       const now = live.get(x.cls), usable = !x.fresh || p.mode === "training";
       return { cls: x.cls, face: portrait(x.cls), name: className(api, x.cls), level: now?.level ?? x.level, merc: !!x.merc, state: named.includes(x.cls) ? "in" : usable ? "out" : "fresh",
-        status: now ? (now.down !== null ? tr(api, "倒地", "倒地", "Down") : tr(api, "出戰中", "出战中", "In battle")) : x.fresh ? tr(api, "新角色，限代練", "新角色，限代练", "New, training only") : null };
+        status: now ? (now.down !== null ? tr(api, "倒地", "倒地", "Down") : tr(api, "出戰中", "出战中", "In battle")) : x.fresh ? tr(api, "限代練", "限代练", "Training only") : null };
     });
     return { title: tr(api, "隊伍", "队伍", "Party"), self: { face: portrait(g.kit?.id), name: className(api, g.kit?.id), level: g.level ?? g.world?.player?.level ?? 1, cls: g.kit?.id }, rows, dice, mode: p.mode, skills: p.skills, merc: p.merc, inFight, mapSize: named.length + dice,
       note: inFight ? tr(api, "更改後從下一場開始生效", "更改后从下一场开始生效", "Changes apply from the next run") : "" };
@@ -325,7 +357,7 @@ export default {
     render(api);
     if (state.last) fightTalk(ctx, api);
   },
-  diagnostics: () => crew?.status() || null,
+  diagnostics: () => { const camp = crew?.status() ? null : crew?.camp?.(); return crew?.status() || (camp ? { camp } : null); },
   onCampEnd() { crew.stopCamp(); },
   onCampTick(ctx, api) {
     if (!campReady) campReady = crew.startCamp(); // 其他角色的外觀還沒載入完時再試

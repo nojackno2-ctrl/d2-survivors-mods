@@ -133,6 +133,8 @@ function makeEnv(game, { dateMs = Date.parse("2026-12-26T12:00:00"), storageMap 
 const endless = readMod("endless-mode");
 const bossRush = readMod("boss-rush");
 const dailyQuests = readMod("daily-quests");
+// 玩法說明寫在 mod.json，README 由工具產生：忘了更新就失敗
+assert.equal(require("../tools/sync-docs.cjs").checkReadme(), true, "README 的玩法說明和 mod.json 不一致，請跑 node tools/sync-docs.cjs");
 
 // 1. 清單、save 欄位、移除精華設定、allowHardcore 與語系檢查（只含 zh-TW 與 en）
 for (const mod of [endless, bossRush, dailyQuests]) {
@@ -489,6 +491,18 @@ console.log("✔ 三個 mod 清單、save: shared、無精華設定、allowHardc
   console.log("✔ 頭目連戰（10 隻同場、休息、倍率/血量%、無限波、失敗跳過、獎勵與遷移）通過");
 }
 
+// 隊友台詞：三種語言都有、長度放得進對話框；抱怨裝備時照身上真的空格說
+{
+  const vm = require("node:vm"), src = readMod("party").source.replace("export default", "globalThis.mod =") + "\n;globalThis.__t={LINES,CLASS_LINES,FIGHT_TALK,CAMP_TALK,SLOTS,CLASSES,gearLines,use:(c)=>{crew=c}};";
+  const box = vm.createContext({ Math, Date, Promise, JSON, Map, Set, WeakMap, WeakSet, console, setTimeout, clearTimeout, Intl }); vm.runInContext(src, box); const t = box.__t;
+  const all = [...Object.values(t.LINES).flat(), ...Object.values(t.CLASS_LINES).flat(), ...t.FIGHT_TALK.flat(), ...t.CAMP_TALK.flat()];
+  assert.ok(all.length > 120); for (const x of all) { assert.equal(x.length, 3, JSON.stringify(x)); assert.ok(x.every((s) => typeof s === "string" && s.trim()) && x[0].length <= 20 && x[1].length <= 20 && x[2].length <= 60, JSON.stringify(x)); }
+  assert.ok([...t.FIGHT_TALK, ...t.CAMP_TALK].every((p) => p.length === 2)); assert.deepEqual(Object.keys(t.CLASS_LINES).sort(), Object.keys(t.CLASSES).sort());
+  t.use({ bare: () => [] }); assert.equal(t.gearLines("druid"), t.LINES.gear); t.use({ bare: () => ["boots"] });
+  const said = t.gearLines("druid"); assert.ok(said.some((x) => x[0].includes("沒有鞋子")) && said.some((x) => x[0].includes("空了 1 格")) && said.some((x) => x[2].includes("boots"))); assert.ok(!JSON.stringify(said).includes("{")); t.use({}); assert.equal(t.gearLines("druid"), t.LINES.gear, "引擎沒有提供時說一般的");
+  console.log("✔ 隊友台詞（三語、長度、鬥嘴成對、照實抱怨裝備）通過");
+}
+
 // 5. 每日任務：出題、進度、完成通知、獎勵排隊發放、不可重複領、換日與連續天數、平常不佔畫面
 const KEY = "d2mods:data:community.daily-quests";
 {
@@ -532,6 +546,25 @@ const KEY = "d2mods:data:community.daily-quests";
   const again = open(ms, 100, saved), gold = again.g.world.gold; again.g.world.kills = 99999; again.pump(3); assert.equal(again.g.world.gold, gold, "同一天不可重複領"); const waiting = again.st().pending; assert.ok(waiting > 0);
   again.env.setDate(ms + 86400000); again.g.camp = {}; again.pump(1); assert.equal(again.disk().streak, 1); assert.equal(again.st().pending, waiting, "沒拿到的獎勵不可消失"); assert.ok(again.disk().quests.every((q) => !q.done && !q.progress));
   again.env.setDate(ms + 3 * 86400000); again.pump(1); assert.equal(again.disk().streak, 0); again.env.loader.destroy();
+  // CLI 重置：進度歸零、可再領一次；當天不多算連續天數；場上原有的擊殺不算；沒掉的獎勵留著
+  {
+    const id = "community.daily-quests", r = open(ms, 100), enter = () => { r.g.won = null; r.g.newWorld(); r.g.world.terror = { tier: 60 }; r.g.world.player.life = 100; r.g.world.time = 20; r.pump(1); r.g.world.time = 60; r.pump(1); }, win = () => { enter(); r.g.won = { tier: 60 }; r.pump(2); };
+    r.pump(3); r.g.world.kills = 50000; r.pump(2); for (let i = 0; i < 6; i++) win();
+    assert.equal(r.disk().allDone, true); assert.equal(r.disk().streak, 1); const quests = r.disk().quests.map((q) => [q.id, q.target]), left = r.st().pending; assert.ok(left > 0);
+    assert.equal(r.env.loader.command(id, "nope").ok, false); assert.equal(r.disk().allDone, true, "不認得的指令不可動到資料");
+    enter(); r.g.world.kills = 30000; r.pump(2); r.g.world.kills = 40000; r.g.world.gold += 500000; r.g.won = { tier: 60 }; // 最後這些還沒被 mod 讀到就重置
+    const res = r.env.loader.command(id, "reset"); assert.equal(res.ok, true, res.error); assert.equal(res.quests.length, 3); assert.match(res.quests[0].text, /擊殺/);
+    assert.deepEqual(r.disk().quests.map((q) => [q.id, q.target]), quests, "同一天還是同樣的題目"); assert.ok(r.disk().quests.every((q) => !q.done && !q.progress)); assert.equal(r.disk().allDone, false); assert.equal(r.st().pending, left);
+    r.pump(3); assert.ok(r.st().quests.every((q) => !q.done && !q.progress), "場上原有的擊殺不可讓任務立刻完成");
+    const gold = r.g.world.gold; r.g.world.kills += 9000; r.pump(2); assert.equal(r.st().quests[1].done, true); assert.ok(r.g.world.gold > gold, "重置後可以再領金幣");
+    for (let i = 0; i < 6; i++) win(); assert.equal(r.disk().allDone, true); assert.equal(r.disk().streak, 1, "同一天不可多算連續天數"); assert.equal(r.disk().totalDone, 1);
+    assert.equal(r.env.loader.command(id, "reset").ok, true); r.g.camp = {}; r.env.setDate(ms + 86400000); r.pump(1); assert.equal(r.disk().streak, 1, "重置後沒打完，隔天連續天數仍保留"); assert.equal(r.disk().counted, undefined);
+    r.env.setDate(ms + 2 * 86400000); r.pump(1); assert.equal(r.disk().streak, 0);
+    // 換日後、mod 還沒讀到新日期就重置：前一天那一場的擊殺也不算
+    r.g.camp = null; enter(); r.g.world.kills = 50000; r.pump(2); r.env.setDate(ms + 3 * 86400000); assert.equal(r.env.loader.command(id, "reset").ok, true); r.g.world.kills += 1; r.pump(2);
+    assert.ok(r.st().quests.every((q) => !q.done && q.progress <= 1), JSON.stringify(r.st().quests)); assert.equal(r.disk().counted, false);
+    r.env.loader.destroy(); assert.equal(r.env.loader.command(id, "reset").ok, false, "mod 沒載入要回報錯誤");
+  }
   // 限時任務：太慢不算
   const fastDay = pickDay("gold,boss,fast", 100), f = open(fastDay, 100); f.g.world.terror = { tier: 60 }; f.g.newWorld(); f.g.world.terror = { tier: 60 }; f.pump(1); f.g.world.time = 400; f.pump(1); f.g.won = { tier: 60 }; f.pump(2); assert.equal(f.st().quests[2].done, false);
   f.g.won = null; f.g.newWorld(); f.g.world.terror = { tier: 60 }; f.pump(1); f.g.world.time = 200; f.pump(1); f.g.won = { tier: 60 }; f.pump(2); assert.equal(f.st().quests[2].done, true);
@@ -550,6 +583,8 @@ const KEY = "d2mods:data:community.daily-quests";
       Object.assign(ctxNow, { inRun: true, state: "playing", worldId: 2, terrorTier: 40 }); mod.onWorldStart(api.ctx, api); mod.onTick(0.2, api.ctx, api); ctxNow.goldTotal += 62000; ctxNow.elapsedSec = 200; mod.onTick(0.2, api.ctx, api); ctxNow.tierDone = true; mod.onTick(0.2, api.ctx, api); await wait(); mod.onTick(0.2, api.ctx, api);
       const open = st().quests.filter((q) => !q.done); assert.ok(open.length); for (const q of open) assert.ok(Math.abs(q.reward.gold - 41360000 * { normal: 0.2, hard: 0.3, challenge: 0.5 }[q.tier]) <= 2000); form(); assert.equal(total(), 41360000, "三題加起來剛好等於總額"); assert.match(notes.at(-1), /今天的金幣共 41,360,000/); assert.match(notes.at(-1), /打 20 場恐怖 100 層 1,360,000/);
       const locked = JSON.stringify(st().price); ctxNow.tierDone = false; Object.assign(ctxNow, { worldId: 3 }); mod.onWorldStart(api.ctx, api); mod.onTick(0.2, api.ctx, api); ctxNow.goldTotal += 900000; mod.onTick(0.2, api.ctx, api); ctxNow.tierDone = true; mod.onTick(0.2, api.ctx, api); await wait(); assert.equal(JSON.stringify(st().price), locked, "當天的金額固定下來，不可一直變");
+      // 重置後金額要用現在的收益重算，不可留在舊金額或備用數字
+      const before = JSON.parse(locked); mod.onCommand("reset", api.ctx, api); await wait(); assert.ok(st().price.income > before.income); assert.equal(total(), st().price.upgrade + st().price.income, "重置後三題加起來等於新的總額"); assert.ok(st().income.sorceress.n >= 2, "收益紀錄要保留");
       ctxNow.localDate = "2027-02-02"; ctxNow.tierDone = false; mod.onTick(0.2, api.ctx, api); await wait(); assert.ok(st().price.income > 1360000, "收益紀錄跨日保留"); assert.equal(st().quests.every((q) => !q.done), true); mod.onUnload(api);
       console.log("✔ 每日任務金幣（升級費用＋20 場最高層收益）通過");
     })());

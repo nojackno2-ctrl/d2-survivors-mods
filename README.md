@@ -4,7 +4,7 @@
 
 《D2 Survivors》單機玩法 mod。每個 mod 各自獨立，想玩哪個就開哪個。
 
-> **必須搭配「D2 倖存者工具包」v1.2.12 以上才能使用。**
+> **必須搭配「D2 倖存者工具包」v1.2.16 以上才能使用。**
 > 官網下載：<https://d2-survivors-toolkit.nojackno2.workers.dev/>
 
 ## 怎麼安裝
@@ -52,15 +52,16 @@
 
 存檔裡的其他職業變成隊友，不論打什麼模式都一起出戰。
 
-- 打開後，任務、恐怖層、圍城和其他玩法都會帶隊友，進度照原版計算。按遊戲下方小面板的「隊伍」按鈕打開隊伍畫面，按一下就邀請或讓隊友離開。最多七名，連你一場八人；沒選過就隨機帶三名。
+- 打開後，任務、恐怖層、圍城、工欲善其事和其他玩法都會帶隊友，進度照原版計算。按遊戲下方小面板的「隊伍」按鈕打開隊伍畫面，按一下就邀請或讓隊友離開。最多七名，連你一場八人；沒選過就隨機帶三名。
 - 隊友是你存檔裡的其他職業，用他們自己的裝備和技能戰鬥，也會帶自己的傭兵。
 - 隊友會自己走位、找目標和閃避，但不會離你太遠。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。
 - 隊友不會換裝備。想調整裝備或技能，請切換到那個角色自己改。
-- 一般模式：隊友得到一半經驗。代練模式：隊友得到全部經驗，還沒練過的職業也能從 1 級加入。
+- 代練模式：用你主要在玩的職業帶小隻快速練等。隊友得到全部經驗，還沒練過的職業也能從 1 級加入。一般模式則得到一半經驗。
 - 隊友升級會自動選技能，可選「均衡」或「專精主力技能」。經驗、等級和技能會存回該角色，關掉 mod 也保留。
+- 工欲善其事也能帶隊友，怪物一樣會變強。這個模式原版就不給經驗，所以隊友也不會得到經驗。
 - 怪物會像《暗黑破壞神 2》多人遊戲一樣變強：每多一名隊友，血量多 50%，傷害多約 6%，數量多 10%。只算真的在場的隊友，下一場沒帶人就恢復原本的強度。
 - 三個數值都可以在設定調整。恐怖層有 10 分鐘時限，打不完時可以調低。
-- 隊友三不五時會說話：遇到頭目、升級、受傷或倒地時會有反應，在營地也會互相聊天。可以調整頻率或關閉。
+- 隊友三不五時會說話：會互虧、鬥嘴，倒地被吐槽，還會抱怨你都不幫他換裝備。可以調整頻率或關閉。
 - 在營地時，其他角色和他們的傭兵會在你附近走動，也會站在倉庫或傳送點旁。點他們一樣可以切換角色。
 - 你和隊友得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用原版接著玩。
 
@@ -70,7 +71,7 @@
 
 - 每天三個任務：普通、困難、挑戰各一個，例如單場擊殺、限時打贏恐怖層、連勝。恐怖層的要求會跟著目前角色打贏過的最高層調整。
 - 打任何關卡都會累積，原版關卡和其他 mod 的關卡都算。
-- 平常不會顯示在畫面上，完成時才通知幾秒。要看進度和獎勵，按 Esc 暫停，再點左上角的「每日任務」。
+- 戰鬥中不會顯示在畫面上，完成時才通知幾秒。要看進度和獎勵，在營地點左上方的「每日任務」。
 - 獎勵：普通給金幣和一把鑰匙，困難給金幣和一件高階獨特裝備，挑戰給金幣和兩件。裝備的隨機屬性全部是最高值。
 - 三個任務的金幣加起來，等於恰西全部屬性各升一級的總費用，再加上目前角色用最高層數打 20 場的金幣收益。收益依你實際打到的金幣換算，任務清單會列出兩個數字。
 - 三個都完成，再送三種鑰匙各一把和一個赦免徽章；每連續完成 7 天，再送兩件屬性全滿的高階獨特裝備。
@@ -85,6 +86,7 @@
 
 ```bash
 node tests/run.cjs            # 測試（不會啟動遊戲；需要工具包原始碼的 mod 載入器）
+node tools/sync-docs.cjs      # 玩法說明寫在 mod.json，README 由這裡產生，不要手改
 node tools/build-release.cjs  # 產生 dist/ 的發布檔與清單
 ```
 
@@ -96,7 +98,7 @@ node tools/build-release.cjs  # 產生 dist/ 的發布檔與清單
 
 Single-player gameplay mods for *D2 Survivors*. Each mod stands alone, so you only turn on what you want to play.
 
-> **These mods require the D2 Survivors Toolkit v1.2.12 or later.**
+> **These mods require the D2 Survivors Toolkit v1.2.16 or later.**
 > Get it from the official site: <https://d2-survivors-toolkit.nojackno2.workers.dev/>
 
 ### Install
@@ -104,15 +106,17 @@ Single-player gameplay mods for *D2 Survivors*. Each mod stands alone, so you on
 1. Download and install the toolkit from the [official site](https://d2-survivors-toolkit.nojackno2.workers.dev/).
 2. Open the toolkit and go to the "Mod" page. These mods are already listed there, so there is nothing else to download.
 3. Click Install, then switch the mod on.
-4. Start the game and choose "Mod" at the camp waypoint. Daily Quests needs no entry; it counts progress in every stage.
+4. Start the game and choose "Mod" at the camp waypoint. Party and Daily Quests need no entry; they work as soon as they are on.
 
 ### Good to know
 
 - Single-player only. Mods never load in online mode.
-- They use your normal save, add no items and never advance the campaign or Terror tiers. Turn a mod off and keep playing the same save in the base game.
+- They use your normal save. Experience, levels, items and gold you earn are saved. Turn a mod off and keep playing the same save in the base game.
 - Several mods can be on at once. Endless Mode and Boss Rush are picked at the waypoint; Party and Daily Quests work in every mode once turned on.
 
-### Endless Mode
+### How to play
+
+#### Endless Mode
 
 One battlefield, endless waves that keep getting stronger. See how long you last.
 
@@ -124,43 +128,48 @@ One battlefield, endless waves that keep getting stronger. See how long you last
 - Experience, levels, items and gold you earn are saved, even if you leave early or die. Turn the mod off and keep playing the same save.
 - Death is permanent for hardcore characters, so hardcore is off by default. You can allow it in the settings.
 
-### Boss Rush
+#### Boss Rush
 
-No regular monsters. Fight 14 bosses in order, each stronger than the last.
+Ten bosses at once, wave after wave, each stronger than the last.
 
-- Enter from the "Mod" entry at the camp waypoint. No regular monsters: you face 14 bosses in order.
-- It starts with the Countess, the Summoner and Nihlathak, moves on to the five act bosses, and ends with the uber bosses.
-- You rest 5 seconds between bosses, and each one is stronger than the last.
-- After the last boss you have 8 seconds to loot, then return to camp with a gold reward.
-- Tracks best streak, fastest clear and fastest boss kill.
-- Rounds, rest time and scaling can be changed in the settings. Set rounds to 0 to fight until you die.
-- Auto battle has its own "Boss Rush (mod)" option that focuses the current boss, restocks at camp and starts again.
-- Campaign and Terror progress never change, and the same save works without the mod. Hardcore is off by default.
+- Enter from the "Mod" entry at the camp waypoint. There are no regular monsters.
+- Each wave sends in 10 bosses at once, drawn at random from 14, including the Countess, the five act bosses and the uber bosses. Every run is different.
+- Defeat them all, rest 5 seconds, then face the next, stronger wave. The default is 5 waves; set it to 0 to fight until you die.
+- Every wave pays gold, more each time. Clearing the last one also drops a high-level unique item with perfect rolls.
+- You have 10 seconds to loot after the last wave, then you return to camp.
+- Too hard or too easy? Change the bosses per wave, boss life and wave growth in the settings.
+- Auto battle has its own "Boss Rush (mod)" option that fights the nearest boss while keeping its distance, then restocks and starts again.
+- Experience, levels, items and gold are saved, and the same save works without the mod. Campaign and Terror progress never change. Hardcore is off by default.
 
-### Party
+#### Party
 
 Your other characters join you as teammates in every mode.
 
-- When on, teammates join quests, Terror tiers, sieges and other modes, and progress counts as usual. Use the Party button on the mini panel to pick up to seven; by default three random ones come.
+- When on, teammates join quests, Terror tiers, sieges, crafting runs and other modes, with normal progress. Click the game's Party button to invite up to seven; the default is three random ones.
 - Teammates are the other classes in your save. They fight with their own gear and skills and bring their own mercenaries.
 - They move, aim and dodge on their own but stay near you. Portraits at the top left show life and level. A fallen teammate returns after 30 seconds with no penalty.
 - Teammates never change gear. To adjust gear or skills, switch to that character yourself.
-- Normal mode gives teammates half the experience. Training mode gives them all of it and lets new classes join from level 1.
+- Training mode lets your main character level others fast: teammates earn full experience, and new classes can join from level 1. Normal mode gives them half.
 - Teammates choose skills automatically when they level up. Experience, levels and skills are saved to that character and stay when the mod is off.
-- Monsters scale like Diablo II multiplayer: 50% more life and about 6% more damage per teammate, so a full party of eight faces 4.5 times the life. You can change this in the settings.
-- Teammates talk now and then. They react to bosses, level-ups, injuries and falls, and chat with each other in camp. You can change how often or turn it off.
+- Teammates can join crafting runs too, and monsters get stronger as usual. The original game gives no experience there, so teammates earn none either.
+- Monsters scale like Diablo II multiplayer: each teammate adds 50% life, about 6% damage and 10% more monsters. Without teammates they are back to normal.
+- All three values can be changed in the settings. Terror tiers have a 10-minute limit, so lower them if you run out of time.
+- Teammates talk now and then. They tease each other, mock whoever falls and complain that you never upgrade their gear. You can change how often or turn it off.
 - In camp your other characters and their mercenaries wander around near you and stop by the stash or waypoint. Click one to switch to it as usual.
 - Experience, levels, items and gold you and your teammates earn are saved, and the save keeps working in the original game.
 
-### Daily Quests
+#### Daily Quests
 
-Three small quests a day. Progress counts in every stage and pays gold.
+Three demanding quests a day that count in every stage. Rewards include perfect-roll uniques, keys and gold.
 
-- You get 3 quests a day, such as killing monsters, defeating bosses, collecting gold, clearing a stage or surviving for a while.
+- Three quests a day: one Normal, one Hard and one Challenge, such as single-run kills, timed Terror clears or win streaks. Terror requirements follow your current hero's best cleared tier.
 - Progress counts in every stage, both the base game's and those of other mods.
-- Gold is paid automatically when a quest is done, with a bonus for finishing all three.
-- Quests change with your computer's date. Restarting on the same day keeps them, and rewards can only be claimed once.
-- Works together with Endless Mode or Boss Rush. It only pays gold and never adds items.
+- Nothing stays on screen in battle. You get a short notice when a quest is done. To see progress and rewards, click "Daily Quests" at the top left in camp.
+- Rewards: Normal pays gold and a key, Hard pays gold and a high-level unique item, Challenge pays gold and two of them. They always have perfect rolls.
+- The gold from all three quests equals raising every Charsi upgrade once plus 20 runs at your hero's best tier, based on the gold you really earn. The quest list shows both numbers.
+- Finishing all three adds one of each key and a Token of Absolution. Every 7 days in a row adds two high-level uniques with perfect rolls.
+- Gold is added at once. Items drop at your feet during battle, so pick them up. If a quest finishes in camp, they drop in your next battle.
+- All rewards are items from the base game and keep working without the mod. Quests change with your computer's date and pay only once.
 
 ### Make your own
 

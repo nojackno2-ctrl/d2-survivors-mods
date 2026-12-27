@@ -1,5 +1,5 @@
 // 每日任務：每天三個任務（普通、困難、挑戰），打任何關卡都會累積。
-// 平常不佔畫面：完成時才短暫通知；要看進度，按 Esc 暫停後點「每日任務」。
+// 戰鬥中不佔畫面：完成時才短暫通知；要看進度，回營地點「每日任務」。
 // 獎勵都是遊戲原版的東西（由工具包請遊戲自己產生），拿掉 mod 後照樣能用。
 const lang = (api) => { const raw = String(api?.lang ?? "zh-TW"); return raw === "zh-TW" || raw === "zh-CN" ? raw : "en"; };
 const tr = (api, tw, cn, en) => { const l = lang(api); return l === "zh-TW" ? tw : l === "zh-CN" ? cn : en; };
@@ -119,7 +119,7 @@ function openDay(ctx, api) {
     state = old; state.pending = (state.pending || []).filter((k) => ITEM_NAME[k]); // 不再發的東西（法典）不補發
     priceQuests(api); return false;
   }
-  const kept = old?.format === FORMAT, finished = kept && old.allDone && daysApart(old.date, today) === 1;
+  const kept = old?.format === FORMAT, finished = kept && (old.allDone || old.counted) && daysApart(old.date, today) === 1;
   const best = ctx.terrorBest || 0;
   state = {
     format: FORMAT, date: today, best, quests: makeQuests(today, ctx.level, best > 0, api.settings.get("difficulty")),
@@ -131,6 +131,16 @@ function openDay(ctx, api) {
   save(api);
   priceQuests(api);
   return true;
+}
+
+// 重置今天的任務（工具包 CLI 的 mods command，要金鑰）：進度歸零、可以再領一次獎勵。
+// 連續天數、每場收益紀錄和還沒掉的獎勵都留著；今天已經算過一天，重打完不再多算。
+function resetDay(ctx, api) {
+  const best = ctx.terrorBest || 0, { price, ...keep } = state;
+  state = { ...keep, best, quests: makeQuests(state.date, ctx.level, best > 0, api.settings.get("difficulty")), counted: !!(state.counted || state.allDone), allDone: false };
+  if (run) run.startKills = run.kills; // 這一場重置前的擊殺不算
+  save(api);
+  priceQuests(api);
 }
 
 // 金幣馬上給；物品排隊，在戰鬥中一件一件掉在腳邊
@@ -146,10 +156,11 @@ function finish(api, q, best) {
   const lines = [tr(api, "每日任務完成！", "每日任务完成！", "Daily quest complete!"), questText(api, q, best), tr(api, "獎勵：", "奖励：", "Reward: ") + rewardText(api, q.reward)];
   api.log.info(lines.join("｜"));
   if (!state.allDone && state.quests.every((x) => x.done)) {
-    state.allDone = true; state.streak++; state.totalDone++;
+    const again = state.counted; // 今天重置過、已經算過一天
+    state.allDone = true; if (!again) { state.streak++; state.totalDone++; }
     award(api, allReward());
     lines.push(tr(api, "今天全部完成，額外獎勵：", "今天全部完成，额外奖励：", "All done today, bonus: ") + rewardText(api, allReward()));
-    if (state.streak % STREAK_DAYS === 0) { award(api, streakReward()); lines.push(tr(api, `連續 ${state.streak} 天，再送：`, `连续 ${state.streak} 天，再送：`, `${state.streak}-day streak: `) + rewardText(api, streakReward())); }
+    if (!again && state.streak % STREAK_DAYS === 0) { award(api, streakReward()); lines.push(tr(api, `連續 ${state.streak} 天，再送：`, `连续 ${state.streak} 天，再送：`, `${state.streak}-day streak: `) + rewardText(api, streakReward())); }
     api.log.info(lines[lines.length - 1]);
   }
   api.ui.notice(lines, 9);
@@ -213,7 +224,7 @@ export default {
   onLoad(api) {
     state = null; run = null; dirty = false; giving = false; giveAt = 0; lastGold = null;
     openDay(api.ctx, api);
-    api.ui.setMenuButton(tr(api, "每日任務", "每日任务", "Daily Quests"), () => openList(api));
+    api.ui.setMenuButton(tr(api, "每日任務", "每日任务", "Daily Quests"), () => openList(api), { where: "camp" });
     api.onCleanup(() => { if (state) save(api); api.ui.setMenuButton(null); api.ui.notice([]); api.ui.setBanner([]); });
   },
   onWorldStart(ctx, api) { openDay(ctx, api); closeRun(api); if (ctx.inRun) beginRun(ctx); },
@@ -247,6 +258,13 @@ export default {
     give(ctx, api);
     if (dirty && Date.now() - savedAt >= 5000) save(api);
     pinned(api);
+  },
+  onCommand(name, ctx, api) {
+    if (name !== "reset") return null;
+    this.onTick(0, ctx, api); // 先結算到現在：重置前的擊殺、金幣、勝利和換日都不可算進重置後的任務
+    resetDay(api.ctx, api);
+    api.log.info(tr(api, "已重置今天的每日任務", "已重置今天的每日任务", "Today's quests were reset"));
+    return { date: state.date, streak: state.streak, quests: state.quests.map((q) => ({ tier: q.tier, text: questText(api, q, ctx.terrorBest || state.best) })) };
   },
   diagnostics: () => state && { date: state.date, quests: state.quests.map((q) => ({ tier: q.tier, id: q.id, progress: q.progress, target: q.target, done: q.done })), pending: state.pending.length, streak: state.streak },
   onUnload(api) { if (state) save(api); state = null; run = null; api.ui.setBanner([]); },

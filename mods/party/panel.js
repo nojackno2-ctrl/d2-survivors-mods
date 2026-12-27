@@ -84,7 +84,7 @@ const partyPanel = (() => {
           place(face, SLOT.x, y, SLOT.size, SLOT.size - 1); Object.assign(face.style, { imageRendering: "pixelated", objectFit: "cover", filter: self || p.state === "in" ? "" : "grayscale(1) brightness(.55)", pointerEvents: "none" }); panel.append(face);
         }
         addText(p.name || className(p.cls), 56, y + 2, self ? 240 : 160, 18, "font16", color);
-        addText(`${label("等級", "Level")} ${p.level ?? 1}${p.merc ? label("　帶傭兵", "  mercenary") : ""}${p.status ? "　" + p.status : ""}`, 56, y + 20, self ? 240 : 160, 14, "font8", color);
+        addText(`${label("等級", "Level")} ${p.level ?? 1}${p.merc ? label("　傭兵", "  merc") : ""}${p.status ? "　" + p.status : ""}`, 56, y + 20, self ? 240 : 160, 14, "font8", color);
         if (!self) {
           const words = p.state === "in" ? label("離開", "Leave") : label("邀請", "Invite");
           button("row:" + p.cls, words, [226, y + 6, 66, 22], () => handlers.toggle?.(p.cls), [words, p.name, p.status].filter(Boolean).join(" — "));

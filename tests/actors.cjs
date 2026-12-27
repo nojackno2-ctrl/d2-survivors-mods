@@ -441,6 +441,20 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     console.log("✔ 隊友與營地角色的外觀都登記成使用中，用完放開");
   }
 
+  // 4b. 營地找路：繞過牆、走不到就回 null、不穿牆角、時間有上限
+  {
+    const t = makeGame({ mode: "sc" }), stub = makeStubLoad(), a = actorsLib.createActors({ root: t.root, getGame: () => t.g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: stub.load });
+    const from = { x: 0, y: 0 }, to = { x: 200, y: 0 };
+    assert.deepEqual(a.route(() => true, from, to), [to], "沒有牆就直走");
+    const wall = (x, y) => !(Math.abs(x - 100) < 12 && y > -160 && y < 160), path = a.route(wall, from, to);
+    assert.ok(path?.length >= 2 && path.at(-1).x === 200, JSON.stringify(path)); let p = from;
+    for (const q of path) { for (let k = 0; k <= 60; k++) { const x = p.x + (q.x - p.x) * k / 60, y = p.y + (q.y - p.y) * k / 60; assert.ok(!(Math.abs(x - 100) < 9 && y > -157 && y < 157), "路線不可穿牆"); }; p = q; }
+    assert.ok(path.length <= 6, "路線要拉直：" + path.length);
+    const box = (x, y) => !(Math.max(Math.abs(x - 200), Math.abs(y)) > 60 && Math.max(Math.abs(x - 200), Math.abs(y)) < 80);
+    const t0 = performance.now(); assert.equal(a.route(box, from, to), null, "關起來的地方走不到"); assert.equal(a.route((x) => x < 150, from, to), null, "目標在牆裡"); assert.ok(performance.now() - t0 < 400, "找不到路時要很快放棄");
+    a.destroy(); console.log("✔ 營地找路（繞牆、不穿牆、走不到就放棄）通過");
+  }
+
   // 5. 專家模式不寫、主角職業不寫、格式不合不寫、線上拒用
   {
     // 專家模式：save.mode === "hc" -> 複本為 "sc"，commit 不寫回

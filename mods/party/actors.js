@@ -714,6 +714,54 @@ const actorsLib = (() => {
     // 換場後舊隊伍要到下一次繪製才收掉：不是這一場的就當作沒有，怪物強度才不會套到上一場的人數
     const status = () => party && party.world === (getGame()?.world ?? party.world) ? { steps: party.steps, avgMs: +party.avg.toFixed(3), every: party.every, members: party.actors.map((a) => ({ cls: a.cls, level: a.F.level, xp: a.F.xp, gained: a.gained, life: Math.round(a.player.life), maxLife: Math.round(a.player.maxLife), down: a.down === null ? null : Math.max(0, Math.ceil(party.opts.reviveSec - a.down)), merc: !!a.W.merc?.standing, x: Math.round(a.player.x - party.world.player.x), y: Math.round(a.player.y - party.world.player.y), moving: a.moving, errors: [...a.errors], failed: a.failed || null })) } : null;
 
+    // ── 營地走路：自己找繞得過去的路（遊戲的營地沒有給其他角色用的找路功能，走直線會卡在牆邊） ──
+    const CELL_X = 20, CELL_Y = 14, ROUTE_NODES = 1500;
+    // 兩點之間直線走不走得過去
+    function clearLine(walk, a, b) {
+      const n = Math.max(1, Math.ceil(hypot(b.x - a.x, b.y - a.y) / 5));
+      for (let i = 1; i <= n; i++) if (!walk(a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n)) return false;
+      return true;
+    }
+    /** 從 from 走到 to 的轉折點（最後一點就是 to）；走不到回 null。先找離牆有一點距離的路，沒有才貼著牆走。 */
+    function route(walk, from, to) {
+      if (!walk(to.x, to.y)) return null;
+      const wide = (x, y) => walk(x, y) && walk(x - 8, y) && walk(x + 8, y) && walk(x, y - 6) && walk(x, y + 6);
+      return findRoute(wide, walk, from, to) || (!wide(from.x, from.y) || !wide(to.x, to.y) ? findRoute(walk, walk, from, to) : null);
+    }
+    function findRoute(walk, near, from, to) { // walk＝路上的標準，near＝起點與終點附近放寬
+      const straight = clearLine(walk, from, to);
+      if (straight) return [{ x: to.x, y: to.y }];
+      const cells = new Map(), open1 = (i, j) => { const k = i + "," + j; let v = cells.get(k); if (v === undefined) { const p = at(i, j); cells.set(k, v = walk(p.x, p.y)); } return v; };
+      const at = (i, j) => ({ x: from.x + i * CELL_X, y: from.y + j * CELL_Y }), ti = Math.round((to.x - from.x) / CELL_X), tj = Math.round((to.y - from.y) / CELL_Y);
+      const rest = (i, j) => hypot((i - ti) * CELL_X, (j - tj) * CELL_Y), id = (i, j) => i + "," + j;
+      const seen = new Map([["0,0", { i: 0, j: 0, g: 0, f: rest(0, 0), from: null }]]), open = [seen.get("0,0")];
+      const push = (n) => { let k = open.push(n) - 1; while (k > 0) { const p = (k - 1) >> 1; if (open[p].f <= n.f) break; open[k] = open[p]; k = p; } open[k] = n; };
+      const pop = () => { const top = open[0], n = open.pop(); if (open.length) { let k = 0; for (;;) { let c = 2 * k + 1; if (c >= open.length) break; if (c + 1 < open.length && open[c + 1].f < open[c].f) c++; if (open[c].f >= n.f) break; open[k] = open[c]; k = c; } open[k] = n; } return top; };
+      for (let count = 0; open.length && count < ROUTE_NODES; count++) {
+        const n = pop(), here = n.from ? at(n.i, n.j) : from;
+        if (n.done) { count--; continue; }
+        n.done = true;
+        if (hypot(here.x - to.x, here.y - to.y) < 34 && clearLine(near, here, to)) {
+          const path = [{ x: to.x, y: to.y }];
+          for (let k = n; k.from; k = k.from) path.unshift(at(k.i, k.j));
+          const out = []; let a = from; // 拉直：看得到更遠的轉折點就跳過中間的
+          for (let k = 0; k < path.length;) { let far = k; for (let m = Math.min(path.length - 1, k + 24); m > k; m--) if (clearLine(walk, a, path[m])) { far = m; break; } out.push(a = path[far]); k = far + 1; }
+          return out;
+        }
+        for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+          if (!di && !dj) continue;
+          const i = n.i + di, j = n.j + dj, key = id(i, j), old = seen.get(key), g = n.g + hypot(di * CELL_X, dj * CELL_Y);
+          if (old && (old.done || old.g <= g)) continue;
+          const spot = at(i, j);
+          if (!open1(i, j) || !near((here.x + spot.x) / 2, (here.y + spot.y) / 2)) continue;
+          const next = { i, j, g, f: g + rest(i, j), from: n };
+          if (old) old.done = true;
+          seen.set(key, next); push(next);
+        }
+      }
+      return null;
+    }
+
     // ── 營地：讓站在營火旁的其他角色走動 ──
     function startCamp(opts = {}) {
       const g = getGame();
@@ -726,11 +774,11 @@ const actorsLib = (() => {
         list.push({ h, home: { x: h.x, y: h.y }, look: h.look, idle: h.idle, fire: h.fire, ob, obHome: ob && { x: ob.x, y: ob.y }, wait: Math.random() * 4, goal: null, walkMode: null });
       }
       // 營火離傳送點很遠：一進營地就讓他們散在玩家附近，不必等他們走過來
-      const me = g.world.player, taken = [];
+      const me = g.world.player, taken = [], walk = (x, y) => !view.canWalk || view.canWalk(x, y);
       for (const c of list) {
         for (let n = 0; n < 40; n++) {
           const a = Math.random() * Math.PI * 2, d = 150 + Math.random() * 270, x = me.x + Math.cos(a) * d, y = me.y + Math.sin(a) * d * 0.55;
-          if ((view.canWalk && !view.canWalk(x, y)) || taken.some((t) => hypot(t.x - x, t.y - y) < 70)) continue;
+          if (!walk(x, y) || taken.some((t) => hypot(t.x - x, t.y - y) < 70) || !route(walk, me, { x, y })) continue; // 牆的另一側也算「可以站」，要確認走得到
           taken.push({ x, y }); placeCamper(c, x, y); c.h.fire = { x: me.x, y: me.y };
           if (c.ob) { c.ob.x = -1e7; c.ob.y = -1e7; }
           break;
@@ -748,11 +796,11 @@ const actorsLib = (() => {
         for (const c of list) {
           if (campers?.camp !== camp) return;
           const kit = native.kitOf(c.h.cls), mode = kit?.modes?.run;
-          if (!mode) continue;
+          if (!mode) { c.note = "沒有走路動作"; continue; }
           // 只載入走路這一組動作，不載整套外觀
-          const look = holdLook(await native.idleLook({ ...kit, modes: { ...kit.modes, idle: mode } }, g.equippedOf(c.h.cls)).catch(() => null));
+          const look = holdLook(await native.idleLook({ ...kit, modes: { ...kit.modes, idle: mode } }, g.equippedOf(c.h.cls)).then(async (x) => { if (x) return x; const s = await native.classSheets(kit); return s?.anims?.[mode] ? native.plainLook({ [mode]: s.anims[mode] }, c.h.cls) : null; }).catch((e) => { c.note = String(e?.message || e); return null; })); // 術士沒有分層外觀，遊戲自己也是退回整張的
           if (campers?.camp !== camp) return freeLooks([look]);
-          c.walkLook = look;
+          c.walkLook = look; c.note ||= look ? "" : "沒有外觀"; if (look && !look.anims?.[mode]) c.note = "外觀沒有 " + mode + "：" + Object.keys(look.anims || {});
           if (look?.anims?.[mode] && campers?.camp === camp && !c.h.view.destroyed) { c.h.look = { ...c.look, anims: { ...c.look.anims, [mode]: look.anims[mode] } }; c.walkMode = mode; c.stride = look.stride; }
         }
       });
@@ -799,7 +847,7 @@ const actorsLib = (() => {
     function stepCamp(g, dt) {
       const camp = g.camp;
       if (!campers || camp !== campers.camp || g.swapping) { if (campers && camp !== campers.camp) stopCamp(); return; }
-      const spots = campSpots(camp), view = camp.view, me = g.world.player;
+      const spots = campSpots(camp), view = camp.view, me = g.world.player, walk = (x, y) => !view.canWalk || view.canWalk(x, y);
       stepCampMercs(g, dt);
       paintTalk(g, campers.list.map((c) => ({ who: c, x: c.h.x, y: c.h.y - 84 })));
       for (const c of campers.list) {
@@ -812,15 +860,28 @@ const actorsLib = (() => {
           // 一半的時間在玩家看得到的附近活動，其他時候去倉庫、傳送點、商人或營火旁
           const r = Math.random(), near = r < 0.5, base = near ? { x: me.x, y: me.y } : r < 0.85 && spots.length ? spots[Math.floor(Math.random() * spots.length)] : c.home;
           const a = Math.random() * Math.PI * 2, d = near ? 110 + Math.random() * 190 : 55 + Math.random() * 60, x = base.x + Math.cos(a) * d, y = base.y + Math.sin(a) * d * 0.7;
-          if (!view.canWalk || view.canWalk(x, y)) { c.goal = { x, y, base }; c.stuck = 0; } else c.wait = 0.5;
+          const path = route(walk, h, { x, y });
+          if (path) { c.goal = { x, y, base }; c.path = path; c.stuck = c.slow = c.lost = 0; c.best = Infinity; }
+          else {
+            c.wait = 0.4;
+            // 怎麼選都走不到，代表人被關在牆裡：放回玩家附近走得到的地方
+            if ((c.lost = (c.lost || 0) + 1) >= 12) for (let n = 0; n < 40; n++) { const b = Math.random() * Math.PI * 2, spot = { x: me.x + Math.cos(b) * 170, y: me.y + Math.sin(b) * 95 }; if (route(walk, me, spot)) { placeCamper(c, spot.x, spot.y); c.lost = 0; break; } }
+          }
           continue;
         }
-        const dx = c.goal.x - h.x, dy = c.goal.y - h.y, d = hypot(dx, dy), len = Math.min(d, 120 * dt);
+        while (c.path.length > 1 && hypot(c.path[0].x - h.x, c.path[0].y - h.y) < 6) { c.path.shift(); c.best = Infinity; }
+        const aim = c.path[0], dx = aim.x - h.x, dy = aim.y - h.y, d = hypot(dx, dy), len = Math.min(d, 120 * dt);
         let next = d > 0.01 ? { x: h.x + dx / d * len, y: h.y + dy / d * len } : { x: h.x, y: h.y };
         if (d > 0.01 && native?.campStep) next = native.campStep(view.grid, h.x, h.y, dx / d * len, dy / d * len, view.obstacles.filter((o) => !campers.list.some((x) => x.ob === o)));
         const moved = hypot(next.x - h.x, next.y - h.y);
         c.stuck = moved < len * 0.3 ? c.stuck + dt : 0;
-        if (d < 4 || c.stuck > 0.6) { h.idle = c.idle; h.fire = { x: c.goal.base.x, y: c.goal.base.y }; c.goal = null; c.wait = 4 + Math.random() * 14; continue; }
+        c.slow = d < c.best - 1 ? 0 : c.slow + dt; c.best = Math.min(c.best, d); // 貼著牆滑、沒有更接近也算卡住
+        if (c.path.length > 1 || d >= 4) if (c.stuck > 0.25 || c.slow > 0.8) { // 被擋住：從現在的位置重找一次，還是不行就換目標，不在牆邊罰站
+          const again = c.goal.again ? null : route(walk, h, c.goal);
+          if (again) { c.goal.again = true; c.path = again; c.stuck = c.slow = 0; c.best = Infinity; } else { h.idle = c.idle; c.goal = null; c.wait = 0.2; }
+          continue;
+        }
+        if (d < 4 && c.path.length === 1) { h.idle = c.idle; h.fire = { x: c.goal.base.x, y: c.goal.base.y }; c.goal = null; c.wait = 4 + Math.random() * 14; continue; }
         placeCamper(c, next.x, next.y);
         if (c.ob) { c.ob.x = -1e7; c.ob.y = -1e7; } // 走動時不擋玩家的路
         h.idle = c.walkMode; h.fire = { x: h.x + dx, y: h.y + dy };
@@ -845,7 +906,13 @@ const actorsLib = (() => {
       freeLooks(walk);
     }
     function destroy() { alive = false; stopCamp(); dismiss(); unhook(); }
-    const api = { prepare, roster, assemble, dismiss, commit, status, face, say, startCamp, stopCamp, destroy };
+    // 身上空著的裝備格（盾牌不算：雙手武器本來就沒有）；只讀，給台詞用
+    function bare(cls) {
+      try { const worn = getGame()?.equippedOf?.(cls) || {}; return ["weapon", "head", "body", "gloves", "belt", "boots", "amulet", "ring1", "ring2"].filter((k) => !worn[k]?.base); } catch { return []; }
+    }
+    const api = { prepare, roster, assemble, dismiss, commit, status, face, say, bare, startCamp, stopCamp, destroy, route,
+      // 營地角色現在的狀況（診斷與實機測試用）
+      camp: () => campers && { heroes: campers.list.map((c) => ({ cls: c.h.cls, x: c.h.x, y: c.h.y, walking: !!c.goal, path: c.path?.length || 0, mode: c.walkMode, note: c.note })), mercs: campers.mercs.map((m) => ({ cls: m.p.cls, x: m.W.merc?.x, y: m.W.merc?.y, bad: !!m.bad })) } };
     return api;
   }
   return { createActors, resolveNative, chooseCard, heroFault, ahead };
