@@ -44,6 +44,17 @@ const actorsLib = (() => {
     [/sources:([\w$]+)\([\w$]+\(r\),e=>Object\.hasOwn\([\w$]+,e\),t=>Object\.hasOwn\(e,t\),e=>Object\.hasOwn\(([\w$]+),e\)\)/, ["gearCasts", "gearPassives"]],
     [/a\[t\]\.reduce\(\(t,r\)=>n\(t,([\w$]+)\(e,r\)\?\?0\),r\)/, ["castReady"]],
     [/battleOrders:\{kind:`buff`,ends:e=>([\w$]+)\(e\)\.battleOrders\}/, ["shoutEnds"]],
+    // 隊伍共享加成：遊戲把傭兵的靈氣照到主角身上用的兩個函式
+    [/caster:\{player:t\.player,synergy:25\}\},([\w$]+)\(e,i\)/, ["addAura"]],
+    [/i&&i\.id!==r\?\.id&&\(([\w$]+)\(e,i\),/, ["dropAura"]],
+    // 多人獎勵：遊戲自己掉裝備的函式與各種怪物的掉落規則
+    [/n=([\w$]+)\(this\.world,t\.x,t\.y\+8,\{\.\.\.e\?([\w$]+)\.superUnique:/, ["dropItem", "dropKinds"]],
+  ];
+
+  // 遊戲主程式沒有引用、只能從函式內容認出來的（和 shoutEnds 在同一個檔案）
+  const BY_BODY = [
+    [/from:[`"']own[`"'][^]*from:[`"']gear[`"'][^]*from:[`"']mercenary[`"']/, "aurasOf"], // 這個角色身上有哪些靈氣、從哪裡來
+    [/^\(?\w+\)?=>\[\.\.\.[\w$]+\.keys\(\)\]\.sort\(\)\.map\(/, "skillStates"], // 各職業技能的執行狀態（戰嘯、靈魂）
   ];
 
   async function resolveNative(source, url, load) {
@@ -63,6 +74,11 @@ const actorsLib = (() => {
       }
     };
     await pick(PATTERNS, true); await pick(OPTIONAL, false);
+    const at = /battleOrders:\{kind:`buff`,ends:e=>([\w$]+)\(e\)/.exec(source), home = at && imports.get(at[1]);
+    if (home) try {
+      const all = Object.values(await load(new URL(home.file, url).href)).filter((f) => typeof f === "function").map((f) => [f, String(f)]);
+      for (const [re, key] of BY_BODY) { const hit = [...new Set(all.filter(([, text]) => re.test(text)).map(([f]) => f))]; if (hit.length === 1) out[key] = hit[0]; }
+    } catch {}
     return { native: out, missing };
   }
 
@@ -297,6 +313,149 @@ const actorsLib = (() => {
       if (!wanted.length) return;
       const mark = Object.fromEntries(wanted.map((id) => [id, at(id, Math.max, 0)]));
       changeHands(a); a.swap = { at: now, wanted, mark };
+    }
+    // ── 隊伍共享加成：照《暗黑破壞神 2》多人遊戲。隊友和主角互相照到靈氣，傭兵的靈氣也算；戰嘯給喊的當下在附近的人；德魯伊的靈魂照到附近的人 ──
+    // 同一種只取最強的（遊戲原本就這樣算），不同種可以同時有。審判、神聖冰凍這類對怪物的效果記在怪物身上，本來就全隊共用。
+    const PARTY_AURAS = new Set(["might", "blessedAim", "thorns", "concentration", "fanaticism", "prayer", "defiance", "vigor", "meditation", "resistFire", "resistCold", "resistLightning", "salvation", "cleansing"]);
+    const SHOUT_RANGE = 450, SPIRIT_RANGE = 680, SILENT = { update() {}, remove() {} };
+    const stateOf = (W, name) => native.skillStates(W).find(([key]) => key === name)?.[1] || null;
+    const everyone = () => [{ W: party.world, player: party.world.player, hero: true, down: null }, ...party.actors];
+    const alive_ = (x) => x.down === null && x.player.life > 0;
+    function shareAuras(all) {
+      const n = native, given = [];
+      for (const a of all) {
+        const lent = a.lent ??= new Map();
+        for (const s of lent.values()) n.dropAura(a.W, s); // 先拿掉別人給的，才看得出哪些是他自己和他傭兵的
+        if (alive_(a)) for (const x of n.aurasOf(a.W)) {
+          const from = x.from === "mercenary" ? a.W.merc?.standing !== false && a.W.merc?.player : a.player;
+          if (from && PARTY_AURAS.has(x.id)) given.push({ to: a, centre: from, id: x.id, level: x.level, d2Level: x.d2, caster: a.W, key: (a.hero ? "hero" : a.cls) + (from === a.player ? ":" : ":merc:") + x.id });
+        }
+      }
+      for (const b of all) {
+        const old = b.lent, next = b.lent = new Map();
+        for (const g of given) {
+          if (g.to === b) continue;
+          const s = old.get(g.key) || {};
+          Object.assign(s, { centre: g.centre, id: g.id, level: g.level, d2Level: g.d2Level, caster: g.caster });
+          next.set(g.key, s); n.addAura(b.W, s);
+        }
+        const drawn = next.size ? stateOf(b.W, "paladin")?.borne : null; // 靈氣的光圈只由本人畫一次
+        if (drawn) for (const s of next.values()) if (drawn.get(s)?.[0] !== SILENT) drawn.set(s, [SILENT, SILENT, SILENT, SILENT]);
+      }
+    }
+    // 對方還沒有這類技能的狀態時，用遊戲自己的技能建立，再換成別人給的內容
+    function ensureState(b, name, cls, skill) {
+      let s = stateOf(b.W, name);
+      if (s) return s;
+      const W = b.W, source = W.source, d2 = W.castD2;
+      try { W.source = skill; W.castD2 = undefined; native.kitOf(cls)?.skills?.[skill]?.cast?.(W, 1); } finally { W.source = source; W.castD2 = d2; }
+      s = stateOf(W, name);
+      if (s?.buffs) s.buffs = {};
+      if (s?.spirit) { s.spirit.sprite?.destroy?.(); s.spirit = null; }
+      return s;
+    }
+    const power = (x) => (x.life || 0) * 100 + (x.guard || 0) * 100 + (x.defense || 0);
+    function shareShouts(all, now) {
+      for (const a of all) {
+        const s = stateOf(a.W, "barbarian"), seen = a.shouts ??= {};
+        if (!s) continue;
+        for (const slot of ["shout", "orders", "command"]) {
+          const x = slot === "command" ? (s.commandUntil > now ? s.commandUntil : null) : s.buffs?.[slot];
+          if (!x || x === seen[slot] || party.lentBuffs.has(x) || (slot === "command" && a.lentCommand === x)) continue;
+          seen[slot] = x; // 新喊的一次：只給現在在附近的人
+          if (slot !== "command" && !(x.until > now)) continue;
+          for (const b of all) {
+            if (b === a || !alive_(b) || hypot(b.player.x - a.player.x, b.player.y - a.player.y) > SHOUT_RANGE) continue;
+            const t = ensureState(b, "barbarian", "barbarian", "battleOrders");
+            if (!t) continue;
+            const until = slot === "command" ? x : x.skill === "battleCommand" ? x.until : 0;
+            if (until > (t.commandUntil > now ? t.commandUntil : now)) { t.commandUntil = until; b.lentCommand = until; }
+            if (slot === "command") continue;
+            const mine = t.buffs[slot];
+            if (mine && mine.until > now && power(mine) > power(x)) continue; // 弱的不蓋掉強的
+            const copy = { ...x }; delete copy.mod;
+            t.buffs[slot] = copy; party.lentBuffs.add(copy);
+          }
+        }
+      }
+    }
+    const RANK = { oakSage: 0, heartOfWolverine: 1, spiritOfBarbs: 2 };
+    function shareSpirits(all) {
+      const given = [];
+      for (const a of all) { const s = stateOf(a.W, "druid")?.spirit; if (s && s !== a.lentSpirit && alive_(a)) given.push({ a, s }); }
+      for (const b of all) {
+        const t = stateOf(b.W, "druid"), ours = !!t?.spirit && t.spirit === b.lentSpirit;
+        const best = given.filter((g) => g.a !== b && hypot(g.a.player.x - b.player.x, g.a.player.y - b.player.y) <= SPIRIT_RANGE).sort((x, y) => RANK[y.s.kind] - RANK[x.s.kind] || y.s.level - x.s.level)[0]?.s;
+        if (t?.spirit && !ours) { b.lentSpirit = null; continue; } // 自己有靈魂就用自己的
+        if (!best) { if (ours) t.spirit = null; b.lentSpirit = null; continue; }
+        const state = t || ensureState(b, "druid", "druid", "oakSage");
+        if (!state) continue;
+        const { kind, level, gear, d2 } = best;
+        if (ours && t.spirit.kind === kind) Object.assign(t.spirit, { level, gear, d2 });
+        else state.spirit = b.lentSpirit = { kind, level, sprite: null, x: b.player.x, y: b.player.y, time: 0, moving: false, gear, d2 };
+      }
+    }
+    function shareBuffs(w) {
+      const n = native;
+      if (party.noShare || !n.aurasOf || !n.skillStates || !n.addAura || !n.dropAura || w.time < (party.shareAt || 0)) return;
+      party.shareAt = w.time + 0.5;
+      const all = party.everyone ??= everyone();
+      if (all.length !== party.actors.length + 1) { const hero = all[0]; party.everyone = [hero, ...party.actors]; }
+      try { shareAuras(party.everyone); shareShouts(party.everyone, w.time); shareSpirits(party.everyone); }
+      catch (e) { stopSharing(); emit("error", "隊伍加成無法共享：" + (e?.message || e)); }
+    }
+    // ── 多人獎勵：怪物變強，經驗和掉寶也要跟著變多 ──
+    // 原版多人規則：每多一人經驗 +50%；怪物「什麼都沒掉」的機率依人數連乘（一般怪 100／160），所以 2 人約 1.6 倍、3 人約 2 倍、8 人約 2.6 倍。
+    // 這個遊戲把寶物集中在幕頭目，所以幕頭目也照這個倍數。鑰匙、精華、法典等特殊掉落不變。
+    const NO_DROP = 100 / 160, BONUS_KINDS = new Set(["horde", "champion", "actBoss", "actBossQuest"]);
+    const lootFactor = (mates) => (1 - NO_DROP ** (mates + 1)) / (1 - NO_DROP);
+    function openRewards(w) {
+      if (party.opts.rewards === false || party.rewards) return;
+      const r = party.rewards = { foes: new WeakMap(), gold: new WeakSet(w.pickups || []), queue: [], extra: 0, busy: false, log: null, had: Object.getOwnPropertyDescriptor(w, "dropLog") };
+      const before = w.dropLog;
+      r.log = { push(x) { before?.push?.(x); if (!r.busy && BONUS_KINDS.has(x?.source)) r.queue.push(x); } };
+      w.dropLog = r.log; // 遊戲每掉一件裝備都會記在這裡（平常是空的）
+    }
+    function reward(w) {
+      openRewards(w);
+      const r = party.rewards, n = native, mates = party.actors.length;
+      if (!r || !mates) return;
+      for (const e of w.enemies) if (e && !e.dead && e.xp > 0 && !r.foes.has(e)) { r.foes.set(e, e.xp); e.xp *= 1 + 0.5 * mates; }
+      const more = lootFactor(mates) - 1;
+      for (const p of w.pickups || []) if (p.kind === "gold" && !p.dead && !r.gold.has(p)) { r.gold.add(p); p.value = Math.round(p.value * (1 + more)); }
+      if (!r.queue.length) return;
+      const list = r.queue.splice(0);
+      if (!n.dropItem || !n.dropKinds) return;
+      r.busy = true;
+      try {
+        for (const x of list) {
+          const kind = n.dropKinds[x.source === "actBossQuest" ? "actBoss" : x.source], from = w.pickups?.findLast((p) => p.item && !p.dead && p.item.name === x.name) || w.player;
+          if (kind) for (let left = more; left > 0; left--) if (left >= 1 || Math.random() < left) {
+            const ang = Math.random() * Math.PI * 2;
+            n.dropItem(w, from.x + Math.cos(ang) * 34, from.y + Math.sin(ang) * 22, { ...kind, ...(x.ilvl > 0 ? { itemLevel: x.ilvl } : {}) }); r.extra++;
+          }
+        }
+      } catch (e) { n.dropItem = null; emit("error", "多人掉寶加成失敗：" + (e?.message || e)); } finally { r.busy = false; }
+    }
+    function closeRewards() {
+      const r = party?.rewards, w = party?.world;
+      if (!r) return;
+      party.rewards = null; party.opts.rewards = false;
+      if (w.dropLog === r.log) { if (r.had) Object.defineProperty(w, "dropLog", r.had); else delete w.dropLog; }
+      for (const e of w.enemies || []) if (r.foes.has(e)) e.xp = r.foes.get(e);
+    }
+    // 收隊或停用時，把給主角的加成收回來
+    function stopSharing() {
+      if (!party || party.noShare) return;
+      party.noShare = true;
+      for (const x of party.everyone || []) try {
+        for (const s of x.lent?.values() || []) native.dropAura(x.W, s);
+        x.lent = new Map();
+        const b = stateOf(x.W, "barbarian"), d = stateOf(x.W, "druid");
+        for (const slot of ["shout", "orders"]) if (b?.buffs?.[slot] && party.lentBuffs.has(b.buffs[slot])) delete b.buffs[slot];
+        if (b && x.lentCommand && b.commandUntil === x.lentCommand) b.commandUntil = -Infinity;
+        if (d?.spirit && d.spirit === x.lentSpirit) d.spirit = null;
+      } catch {}
     }
     // 頭上的名字是點陣圖，等級變了要重做一張
     function nameTag(g, a, level) {
@@ -686,7 +845,7 @@ const actorsLib = (() => {
         p.life = Math.min(p.life, p.maxLife);
         if (owed) { let xp = 0; for (const e of owed) xp += killXp(e); if (xp > 0) try { g.gainXp(xp * tierXp(w)); } catch {} }
       }
-      if (party) shareKills(g, w);
+      if (party) { shareKills(g, w); reward(w); shareBuffs(w); }
       party.ms += (access.now()) - t0;
       if (party.steps % 120 === 0) {
         party.avg = party.ms / 120; party.ms = 0;
@@ -850,7 +1009,7 @@ const actorsLib = (() => {
       dismiss();
       const g = getGame(), w = g?.world;
       if (!w || g.camp) return { ok: false, reason: "還沒進入關卡" };
-      const mine = party = { world: w, since: w.time, actors: [], opts: { xpShare: 0, skills: "balanced", reviveSec: REVIVE_SEC, damageTaken: 0.5, merc: true, ...opts }, steps: 0, ms: 0, avg: 0, every: 1, saveAt: 0, hardcore: g.save.mode === "hc" };
+      const mine = party = { world: w, lentBuffs: new WeakSet(), since: w.time, actors: [], opts: { xpShare: 0, skills: "balanced", reviveSec: REVIVE_SEC, damageTaken: 0.5, merc: true, ...opts }, steps: 0, ms: 0, avg: 0, every: 1, saveAt: 0, hardcore: g.save.mode === "hc" };
       if (!hook(g)) { party = null; return { ok: false, reason: "遊戲版本不支援" }; }
       const save = copySave(g), failed = [];
       for (const m of members.slice(0, MAX_ACTORS)) {
@@ -867,6 +1026,7 @@ const actorsLib = (() => {
       const p = party;
       if (!p) return [];
       const saved = commit();
+      if (native) { stopSharing(); closeRewards(); }
       party = null;
       for (const a of p.actors) drop(a);
       dropFaces();
@@ -886,7 +1046,7 @@ const actorsLib = (() => {
         out.top = list.slice(0, 5).map((x) => ({ skill: String(x.key), damage: Math.round(x.damage) }));
         return { ...out, own: Math.round(out.own), merc: Math.round(out.merc) };
       };
-      return { ...s, seconds: Math.round(party.world.time - party.since), hero: damage(party.world.meter), members: s.members.map((m, i) => ({ ...m, secondSet: party.actors[i].reserve ? { casts: Object.keys(party.actors[i].reserve), used: party.actors[i].swapCasts || 0, inHand: !!party.actors[i].swap } : null, damage: damage(party.actors[i].W.meter) })) };
+      return { ...s, seconds: Math.round(party.world.time - party.since), hero: damage(party.world.meter), rewards: party.rewards ? { xp: 1 + 0.5 * party.actors.length, loot: +lootFactor(party.actors.length).toFixed(2), extraItems: party.rewards.extra } : null, members: s.members.map((m, i) => ({ ...m, secondSet: party.actors[i].reserve ? { casts: Object.keys(party.actors[i].reserve), used: party.actors[i].swapCasts || 0, inHand: !!party.actors[i].swap } : null, damage: damage(party.actors[i].W.meter) })) };
     }
 
     // ── 營地走路：自己找繞得過去的路（遊戲的營地沒有給其他角色用的找路功能，走直線會卡在牆邊） ──

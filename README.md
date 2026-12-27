@@ -57,10 +57,10 @@
 - 隊友會自己走位、找目標和閃避。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。
 - 隊伍畫面可以分別設定每名隊友怎麼打，戰鬥中改也馬上生效。智慧（預設）：看情況自己決定進退。好戰：自己跑出去打怪。防禦：待在你旁邊躲怪物，近戰職業會很少出手。
 - 隊友不會換裝備。想調整裝備或技能，請切換到那個角色自己改。
-- 代練模式：用你主要在玩的職業帶小隻快速練等。隊友得到全部經驗，還沒練過的職業也能從 1 級加入。一般模式則得到一半經驗。
+- 代練模式：用你主要在玩的職業帶小隻快速練等。隊友得到全部經驗，還沒練過的職業也能從 1 級加入。一般模式則得到一半經驗。工欲善其事原版就不給經驗，隊友也一樣。
 - 隊友升級會自動選技能，可選「均衡」或「專精主力技能」。經驗、等級和技能會存回該角色，關掉 mod 也保留。
-- 工欲善其事也能帶隊友，怪物一樣會變強。這個模式原版就不給經驗，所以隊友也不會得到經驗。
-- 怪物會像《暗黑破壞神 2》多人遊戲一樣變強：每多一名隊友，血量多 50%，傷害多約 6%，數量多 10%。只算在場的隊友，沒帶人就恢復原本強度。三個數值都能在設定調整，恐怖層打不完 10 分鐘時可以調低。
+- 隊伍的加成會互相影響：聖騎士和傭兵的靈氣、德魯伊的靈魂照到附近的人，戰嘯分給喊的當下在附近的人。同一種只取最強的，不同種可以同時有。
+- 怪物會像《暗黑破壞神 2》多人遊戲一樣變強：每多一名隊友，血量多 50%，傷害多約 6%，數量多 10%。獎勵也照原版變多：每多一人經驗多 50%，裝備和金幣三人約 2 倍、八人約 2.6 倍。沒帶人就全部恢復，數值都能在設定調整。
 - 隊友三不五時會說話：會互虧、鬥嘴，倒地被吐槽，還會抱怨你都不幫他換裝備。可以調整頻率或關閉。
 - 在營地時，其他角色和他們的傭兵會在你附近走動，也會站在倉庫或傳送點旁。點他們一樣可以切換角色。
 - 你和隊友得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用原版接著玩。
@@ -152,8 +152,8 @@ Your other characters join you as teammates in every mode.
 - Teammates never change gear. To adjust gear or skills, switch to that character yourself.
 - Training mode lets your main character level others fast: teammates earn full experience, and new classes can join from level 1. Normal mode gives them half.
 - Teammates choose skills automatically when they level up. Experience, levels and skills are saved to that character and stay when the mod is off.
-- Teammates can join crafting runs too, and monsters get stronger as usual. The original game gives no experience there, so teammates earn none either.
-- Monsters scale like Diablo II multiplayer: each teammate adds 50% life, about 6% damage and 10% more monsters. Lower the values in the settings if a Terror tier runs out of time.
+- Party buffs are shared: auras from Paladins and mercenaries and Druid spirits reach anyone nearby, and shouts reach those near the caster. Only the strongest of the same kind counts.
+- Monsters scale like Diablo II multiplayer: each teammate adds 50% life, 6% damage and 10% more monsters. Rewards grow too: 50% more experience each, and 2x loot for three or 2.6x for eight.
 - Teammates talk now and then. They tease each other, mock whoever falls and complain that you never upgrade their gear. You can change how often or turn it off.
 - In camp your other characters and their mercenaries wander around near you and stop by the stash or waypoint. Click one to switch to it as usual.
 - Experience, levels, items and gold you and your teammates earn are saved, and the save keeps working in the original game.

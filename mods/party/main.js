@@ -332,6 +332,7 @@ async function gather(api) {
     skills: pick.skills,
     merc: pick.merc,
     stance: readPick(api).stance,
+    rewards: api.settings.get("partyRewards") !== false,
     reviveSec: api.settings.get("reviveSec"),
     damageTaken: api.settings.get("teammateDamageTaken"),
   });

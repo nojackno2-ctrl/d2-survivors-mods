@@ -226,8 +226,8 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     for (const k of ["kitOf", "newBuild", "heroOf", "applyRanks", "loadBuild", "replayHistory", "gearTotals", "activeGear", "classSheets", "wornLook", "plainLook", "levelCards", "weaponOf", "onlyPoints", "bankPoints", "placePoints", "takeCard", "snapshot", "label", "idleLook", "campStep"]) {
       assert.equal(typeof res.native[k], "function", `應解析出函式 ${k}`);
     }
-    for (const k of ["gearCasts", "gearPassives", "castReady", "shoutEnds"]) assert.ok(res.native[k], "副手武器用的 " + k + " 找不到");
-    console.log("✔ resolveNative 對真實遊戲檔找齊全部 25 個函式");
+    for (const k of ["gearCasts", "gearPassives", "castReady", "shoutEnds", "addAura", "dropAura", "dropItem", "dropKinds"]) assert.ok(res.native[k], "副手武器用的 " + k + " 找不到");
+    console.log("✔ resolveNative 對真實遊戲檔找齊全部 29 個函式");
   }
 
   // 2. chooseCard 規則
@@ -363,10 +363,10 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
       proto.stepWorld = was; delete g.stepWorld; actors.dismiss(); given = 0; delete g.world.quests; assert.equal((await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 })).ok, true); g.stepWorld(0.016);
     }
     g.world.terror = { tier: 0 }; g.world.enemies.forEach((e) => { e.dead = true; e.life = 0; }); g.stepWorld(0.016);
-    assert.equal(given, 50, "主角滿級時，怪物死亡的經驗分給隊友（召喚出來的不算）");
-    g.gainXp(500); assert.equal(given, 50, "滿級時不可再由經驗球重複計算");
+    assert.equal(given, 75, "主角滿級時，怪物死亡的經驗分給隊友（召喚出來的不算）；兩人隊伍經驗 1.5 倍");
+    g.gainXp(750); assert.equal(given, 75, "滿級時不可再由經驗球重複計算");
     g.bankGold(); const kept = JSON.parse(disk).heroes.barbarian.kept;
-    assert.equal(kept.run.xp, 9050, "遊戲存檔當下就要含隊友經驗"); assert.equal(kept.run.pendingLevelUps, 0, "待選的升級卡由隊友選完，不是直接歸零");
+    assert.equal(kept.run.xp, 9075, "遊戲存檔當下就要含隊友經驗"); assert.equal(kept.run.pendingLevelUps, 0, "待選的升級卡由隊友選完，不是直接歸零");
     assert.equal(kept.build.history.length, g.save.heroes.barbarian.kept.build.history.length);
     actors.dismiss(); assert.equal(Object.hasOwn(g, "bankGold"), false);
     // 局中收隊：隊友的傭兵圖不再有人更新，要藏起來；正式場景還在用的投射物不可動
@@ -379,11 +379,11 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     }
     // 恐怖層倍率；滿級隊友直接打死的怪要補給還沒滿級的主角
     g.world.terror = { tier: 100 }; g.world.enemies = [{ x: 0, y: 0, life: 10, xp: 50, rank: "normal" }]; given = 0;
-    await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 }); given = 0; g.stepWorld(0.016); g.world.enemies[0].dead = true; g.world.enemies[0].life = 0; g.stepWorld(0.016); assert.equal(given, 100, "第 100 層經驗是 2 倍"); actors.dismiss();
+    await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 }); given = 0; g.stepWorld(0.016); g.world.enemies[0].dead = true; g.world.enemies[0].life = 0; g.stepWorld(0.016); assert.equal(given, 150, "第 100 層經驗是 2 倍"); actors.dismiss();
     g.save.heroes.barbarian.kept = makeValidHero("barbarian", 99, 0); g.hero.level = 40; g.hero.xp = 0; g.world.enemies = [{ x: 0, y: 0, life: 10, xp: 50, rank: "normal" }];
     await actors.assemble([{ cls: "barbarian" }], { xpShare: 1 }); g.stepWorld(0.016); assert.equal(g.hero.xp, 0);
     const plain = proto.stepWorld; proto.stepWorld = function (...args) { if (this !== g) { g.world.enemies[0].dead = true; g.world.enemies[0].life = 0; } return plain.apply(this, args); }; // 隊友那一步打死
-    g.stepWorld(0.016); assert.equal(g.hero.xp, 100, "滿級隊友打死的怪，經驗補給主角"); g.stepWorld(0.016); assert.equal(g.hero.xp, 100, "同一隻只算一次");
+    g.stepWorld(0.016); assert.equal(g.hero.xp, 150, "滿級隊友打死的怪，經驗補給主角"); g.stepWorld(0.016); assert.equal(g.hero.xp, 150, "同一隻只算一次");
     proto.stepWorld = plain; actors.dismiss(); g.save.heroes.barbarian.kept = JSON.parse(disk).heroes.barbarian.kept; g.world.terror = null;
     // 別人在外面包一層（經驗加成）拆不掉時，不可每局多分一次
     g.hero.level = 50; given = 0;
@@ -518,6 +518,35 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     assert.ok(!run(40).includes("cta"), "戰嘯還在就不換"); assert.ok(run(20).includes("cta"), "快到期再放一次"); assert.equal(set().used, 2);
     fires = false; ends.battleOrders = -Infinity; seen = run(5); const held = seen.filter((x) => x === "cta").length; assert.ok(held > 30 && held < 50 && seen.at(-1) === "pala-sword", "放不出來兩秒就換回，而且先不再試：" + held);
     assert.equal(JSON.stringify([g.save.weaponSets, g.save.equippedByClass]), before, "玩家存檔的武器組不可變"); a.destroy(); console.log("✔ 隊友使用副手武器並換回主武器通過");
+  }
+
+  // 4f. 照原版多人：靈氣、戰嘯、靈魂互相照到，弱的不蓋掉強的；經驗與掉寶依人數增加；收隊全部還原
+  {
+    const { g, root, proto } = makeGame({ mode: "sc" }), stub = makeStubLoad(), auras = new Map(), states = new Map(), drops = []; proto.stepWorld = function () {};
+    Object.assign(g.world, { projectiles: [], rings: [], zones: [], flashes: [], missiles: [], timers: [], corpses: [], pickups: [] });
+    const own = (W) => { const c = W === g.world ? "hero" : W.player.cls0; return ({ paladin: [["defiance", 20]], amazon: [["defiance", 5]] })[c] || []; }, bag = (W) => { if (!auras.has(W)) auras.set(W, []); return auras.get(W); };
+    const state = (W, name) => { const k = states.get(W) || states.set(W, {}).get(W); return k[name] ||= name === "barbarian" ? { buffs: {}, commandUntil: -Infinity } : name === "druid" ? { spirit: null } : { borne: new Map() }; };
+    const src = FAKE_NATIVE_SRC.replace("import{kitOf,", "import{gearCasts,gearPassives,castReady,shoutEnds,addAura,dropAura,dropItem,dropKinds,kitOf,") + "aj={battleOrders:{kind:`buff`,ends:e=>shoutEnds(e).battleOrders}};i={caster:{player:t.player,synergy:25}},addAura(e,i),iF.set(e,i);i&&i.id!==r?.id&&(dropAura(e,i),iF.delete(e));n=dropItem(this.world,t.x,t.y+8,{...e?dropKinds.superUnique:dropKinds.champion});";
+    // 內容要認得出來：aurasOf 靠 from 的三種字串，skillStates 靠 keys().sort().map
+    const kl = new Map([["barbarian", (W) => states.get(W)?.barbarian], ["druid", (W) => states.get(W)?.druid], ["paladin", (W) => states.get(W)?.paladin]]);
+    const aurasOf = (W) => { const out = own(W).map(([id, level]) => ({ id, level, from:`own` })); if (W.none) out.push({ from:`gear` }); for (const s of bag(W)) out.push({ id: s.id, level: s.level, from:`mercenary` }); return out; };
+    const extra = { shoutEnds: () => ({}), castReady: () => 0, gearCasts: () => ({}), gearPassives: {}, aurasOf, skillStates: e=>[...kl.keys()].sort().map((t) => [t, kl.get(t)(e)]),
+      addAura: (W, s) => { bag(W).push(s); state(W, "paladin"); }, dropAura: (W, s) => auras.set(W, bag(W).filter((x) => x !== s)), dropKinds: { horde: { source: "horde" }, actBoss: { source: "actBoss" } }, dropItem: (_w, _x, _y, o) => drops.push(o) };
+    const load = async (url) => { const m = await stub.load(url); return url.includes("native-test") ? { ...m, ...extra, kitOf: (c) => ({ ...m.kitOf(c), skills: { battleOrders: { cast: (W) => state(W, "barbarian") }, oakSage: { cast: (W) => { state(W, "druid").spirit = { kind: "oakSage" }; } } } }) } : m; };
+    const make = proto.makePlayer; proto.makePlayer = function (s, cls, ...x) { return Object.assign(make.call(this, s, cls, ...x), { cls0: cls }); };
+    let worlds = []; proto.stepWorld = function () { if (this !== g && !worlds.includes(this.world)) worlds.push(this.world); };
+    const foe = { x: 300, y: 100, life: 9, radius: 12, dead: false, rank: "normal", xp: 100, damage: 0 }; g.world.enemies.push(foe);
+    const a = actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => src, importModule: load });
+    assert.equal((await a.assemble([{ cls: "paladin" }, { cls: "sorceress" }], {})).ok, true); const run = (sec) => { for (let i = 0; i < sec * 20; i++) { g.world.time += 0.05; g.stepWorld(0.05); } };
+    run(1); const [P, S] = worlds; assert.deepEqual(bag(g.world).map((s) => [s.id, s.level, s.centre === P.player]), [["defiance", 20, true]], "主角要得到聖騎士的靈氣"); assert.equal(bag(S).length, 1, "其他隊友也要"); assert.equal(bag(P).length, 0, "不可照回自己，也不可轉手別人給的"); run(3); assert.equal(bag(g.world).length, 1, "不可越疊越多");
+    const shout = { until: g.world.time + 60, life: 0.35, guard: 0.3, skill: "battleOrders", mod: "warBanner" }; state(P, "barbarian").buffs.orders = shout; run(1); const got = state(g.world, "barbarian").buffs.orders; assert.equal(got.life, 0.35); assert.equal(got.mod, undefined); assert.notEqual(got, shout);
+    state(S, "barbarian").buffs.orders = { until: g.world.time + 60, life: 0.1, guard: 0, skill: "battleOrders" }; run(1); assert.equal(state(g.world, "barbarian").buffs.orders, got, "弱的戰嘯不可蓋掉強的");
+    state(P, "druid").spirit = { kind: "heartOfWolverine", level: 3 }; run(1); assert.equal(state(g.world, "druid").spirit.kind, "heartOfWolverine"); assert.equal(state(g.world, "druid").spirit.sprite, null, "靈魂只畫一隻");
+    assert.equal(foe.xp, 200, "三人：經驗兩倍"); let items = 0; const log = g.world.dropLog, gold = { kind: "gold", value: 100, dead: false }; g.world.pickups.push(gold); for (let i = 0; i < 400; i++) log.push({ source: "actBoss", name: "x", ilvl: 90 }); log.push({ source: "essence", name: "y" }); run(0.1); items = drops.length;
+    assert.ok(items > 370 && items < 440, "三人約兩倍掉落：" + items); assert.equal(drops[0].itemLevel, 90); assert.ok(drops.every((d) => d.source === "actBoss"), "精華等特殊掉落不變"); assert.equal(gold.value, 202); run(1); assert.equal(gold.value, 202, "金幣只加一次"); assert.equal(foe.xp, 200);
+    assert.deepEqual([a.report().rewards.xp, a.report().rewards.loot], [2, 2.02]);
+    a.dismiss(); assert.equal(bag(g.world).length, 0, "收隊要收回靈氣"); assert.equal(state(g.world, "barbarian").buffs.orders, undefined); assert.equal(state(g.world, "druid").spirit, null); assert.equal(foe.xp, 100); assert.equal(Object.hasOwn(g.world, "dropLog"), false);
+    a.destroy(); console.log("✔ 靈氣、戰嘯、靈魂互相影響，經驗與掉寶依人數增加，收隊還原");
   }
 
   // 4b. 營地找路：繞過牆、走不到就回 null、不穿牆角、時間有上限
