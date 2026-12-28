@@ -200,7 +200,6 @@ const partyAutomapLib = (() => {
         inset: "0",
         overflow: "hidden",
         pointerEvents: "none",
-        zIndex: "1",
         display: "none",
       });
       clip = createEl(doc, "div");
@@ -234,7 +233,10 @@ const partyAutomapLib = (() => {
       clip.appendChild(svg);
       clip.appendChild(labelsBox);
       host.appendChild(clip);
-      doc.body.appendChild(host);
+      // 緊接在遊戲畫布之後、不設層級：角色、背包、選單等畫面都在後面，會自然蓋住標記（和遊戲自己的自動地圖一樣）
+      const stage = doc.getElementById?.("stage");
+      if (stage?.parentNode && typeof stage.after === "function") stage.after(host);
+      else doc.body.appendChild(host);
       return true;
     }
 

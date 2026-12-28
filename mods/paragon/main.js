@@ -344,6 +344,7 @@ function pCharCallbacks() {
     pick: pPick,
     average: pAverage,
     onArtMissing() {
+      pUpdateButton();
       if (!pCharArtWarned) {
         pCharArtWarned = true;
         pApi?.log?.warn?.("找不到原版角色介面素材，已退回顯示原本背包。");
@@ -409,6 +410,11 @@ function pCharKeydown(e) {
     pCharPanel.setMode("paragon");
   }
 }
+// 小選單的「角色」（第 1 顆）和「背包」（第 2 顆）在遊戲裡是同一個動作，要看按的是哪一顆
+function pMiniIsBag() {
+  const doc = pApi?.game?.document, at = doc?.defaultView?.event?.target?.closest?.("#mini-panel .d2-button");
+  return Boolean(at) && [...doc.querySelectorAll("#mini-panel .d2-button")].indexOf(at) === 1;
+}
 function pPatchMiniAction(hud) {
   const mini = hud?.d2?.miniActions;
   if (mini && typeof mini.character === "function" && mini !== pMiniObj) {
@@ -416,7 +422,10 @@ function pPatchMiniAction(hud) {
     pMiniObj = mini;
     pMiniOrig = mini.character;
     mini.character = function (...args) {
-      pCharIntent = pHeroLevel() >= 99 ? "paragon" : "bag";
+      const want = pMiniIsBag() || pHeroLevel() < 99 ? "bag" : "paragon", doc = pApi?.game?.document;
+      pCharIntent = want;
+      // 畫面已經開著另一頁：直接換頁，不要關掉再開
+      if (pCharPanel?.hasArt() && !pCharBlockedDom(doc) && pCharPanel.getMode() !== want) { pCharPanel.setMode(want); return undefined; }
       return pMiniOrig.apply(this, args);
     };
   }
@@ -467,7 +476,7 @@ function pAttachCharHooks(g) {
   if (g?.hud && typeof g.hud.bindPanels === "function" && !pBindPanelsHook) {
     pBindPanelsHook = pApi.game.wrap(g.hud, "bindPanels", original => function (actions, ...rest) {
       const wrapped = actions && typeof actions.character === "function"
-        ? { ...actions, character: (...a) => { pCharIntent = pHeroLevel() >= 99 ? "paragon" : "bag"; return actions.character(...a); } }
+        ? { ...actions, character: (...a) => { pCharIntent = pMiniIsBag() || pHeroLevel() < 99 ? "bag" : "paragon"; return actions.character(...a); } }
         : actions;
       const res = original.call(this, wrapped, ...rest);
       pPatchMiniAction(this);
@@ -704,6 +713,9 @@ function pUpdateButton() {
   if (!pApi) return; const b = pBuild(), s = pStore();
   const count = b && s ? pLeft(b) + pNodeLeft(b) : 0;
   const label = `${pText("short")} ${s?.level || 0}${count ? `（${count}）` : ""}`;
+  // 入口是角色畫面（C）右側的面板；只有角色畫面用不了時才放營地按鈕，不讓玩家沒有入口
+  const doc = pApi.game?.document, need = pCharPanel?.artFailed?.() || !doc?.getElementById?.("inventory-panel");
+  if (!need) { if (pButton) { pButton = ""; pApi.ui.setMenuButton(null); } return; }
   if (label !== pButton) { pButton = label; pApi.ui.setMenuButton(label, pOpen, { where: "camp" }); }
 }
 function pNodeInfo(node, lang) {

@@ -58,7 +58,7 @@ for (const stat of ["crushingBlow", "deadlyStrike", "attackRating", "attackSpeed
 
 // 3. manifest 與四國說明
 const manifest = JSON.parse(fs.readFileSync(path.join(base, "mod.json"), "utf8"));
-assert.equal(manifest.version, "1.2.0");
+assert.equal(manifest.version, "1.2.1");
 assert.ok(manifest.game.testedBuilds.includes(manifest.game.maxBuild), "沒寫 testedBuilds 會被工具包標成未測試");
 assert.deepEqual(require("D:/D2倖存者/helper/mods.js").validateManifest(manifest, "20261224.1"), { ok: true, errors: [] });
 for (const lang of ["zh-TW", "en", "ja", "ko"]) {
