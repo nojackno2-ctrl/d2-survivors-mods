@@ -162,13 +162,14 @@ function readPick(api) {
     stance: Object.fromEntries(Object.entries(p.stance || {}).filter(([cls, v]) => CLASSES[cls] && STANCE_WORDS[v])),
   };
 }
-const available = (api, mode) => crew.roster({ includeFresh: mode === "training" });
+const memberKey = (x) => x.self ? "self" : x.cls;
+const available = (api, mode) => crew.roster({ includeFresh: mode === "training", includeSelf: true });
 
 function choose(list, members) {
   const out = [], left = list.slice();
   const take = (i) => { if (i >= 0) out.push(left.splice(i, 1)[0]); };
-  for (const m of members) if (m !== "random" && m !== "none") take(left.findIndex((x) => x.cls === m));
-  for (const m of members) if (m === "random" && left.length) take(Math.floor(Math.random() * left.length));
+  for (const m of members) if (m !== "random" && m !== "none") take(left.findIndex((x) => memberKey(x) === m));
+  for (const m of members) if (m === "random") { const choices = left.filter((x) => !x.self); if (choices.length) take(left.indexOf(choices[Math.floor(Math.random() * choices.length)])); }
   return out.slice(0, SIZE);
 }
 // 指定的人不重複；重複的欄位改成隨機
@@ -209,18 +210,19 @@ function openScreen(api, openMerc) {
   const g = api.game.raw(), inFight = !g.camp;
   if (screen?.isOpen()) { screen.close(); release(); return true; }
   const write = (change) => { const p = readPick(api); change(p); api.storage.set("pick", { members: tidy(p.members), mode: p.mode, skills: p.skills, merc: p.merc, stance: p.stance }); screen.update(model()); };
-  const parts = (p) => ({ named: p.members.filter((m) => m !== "random" && m !== "none"), dice: p.members.filter((m) => m === "random").length });
+  const parts = (p) => ({ named: p.members.filter((m) => m !== "random" && m !== "none" && m !== g.kit?.id), dice: p.members.filter((m) => m === "random").length });
   const fill = (named, dice) => [...named, ...Array(Math.max(0, Math.min(SIZE - named.length, dice))).fill("random")].concat(Array(SIZE).fill("none")).slice(0, SIZE);
   const drawn = new Map(), portrait = (cls) => { if (!drawn.has(cls)) drawn.set(cls, crew.face?.(cls) || null); return drawn.get(cls); }; // 開一次畫面只截一次圖
   const model = () => {
-    const p = readPick(api), { named, dice } = parts(p), live = new Map((crew.status()?.members || []).map((m) => [m.cls, m]));
+    const p = readPick(api), { named, dice } = parts(p), live = new Map((crew.status()?.members || []).map((m) => [memberKey(m), m]));
     const rows = crew.roster({ includeFresh: true }).map((x) => {
-      const now = live.get(x.cls), usable = !x.fresh || p.mode === "training";
+      const now = live.get(memberKey(x)), usable = !x.fresh || p.mode === "training";
       const stance = STANCE_WORDS[p.stance[x.cls] || "smart"];
       return { cls: x.cls, stance: now || usable ? { word: tr(api, ...stance.word), hint: tr(api, ...stance.hint) } : null, face: portrait(x.cls), name: className(api, x.cls), level: now?.level ?? x.level, merc: !!x.merc, state: named.includes(x.cls) ? "in" : usable ? "out" : "fresh",
         status: now ? (now.down !== null ? tr(api, "倒地", "倒地", "Down") : tr(api, "出戰中", "出战中", "Active")) : !usable ? tr(api, "限代練", "限代练", "Training only") : null };
     });
-    return { title: tr(api, "隊伍", "队伍", "Party"), self: { face: portrait(g.kit?.id), name: className(api, g.kit?.id), level: g.level ?? g.world?.player?.level ?? 1, cls: g.kit?.id }, rows, dice, mode: p.mode, skills: p.skills, merc: p.merc, inFight, mapSize: named.length + dice,
+    const selfLive = live.get("self"), stance = STANCE_WORDS[p.stance[g.kit?.id] || "smart"];
+    return { title: tr(api, "隊伍", "队伍", "Party"), self: { face: portrait(g.kit?.id), name: className(api, g.kit?.id), level: g.level ?? g.world?.player?.level ?? 1, cls: g.kit?.id, state: named.includes("self") ? "in" : "out", stance: { word: tr(api, ...stance.word), hint: tr(api, ...stance.hint) }, status: selfLive ? (selfLive.down !== null ? tr(api, "分身倒地", "分身倒地", "Clone down") : tr(api, "分身出戰中", "分身出战中", "Clone active")) : null }, rows, dice, mode: p.mode, skills: p.skills, merc: p.merc, inFight, mapSize: named.length + dice,
       note: inFight ? tr(api, "換人下一場生效，戰鬥設定馬上生效", "换人下一场生效，战斗设定马上生效", "Members: next run. Tactics: right away") : "" };
   };
   screen = partyPanel.create({ game: g, document: api.game.document, lang: lang(api), tr: (tw, cn, en) => tr(api, tw, cn, en) });
@@ -229,9 +231,9 @@ function openScreen(api, openMerc) {
     toggle: (cls) => write((p) => { const { named, dice } = parts(p); p.members = named.includes(cls) ? fill(named.filter((x) => x !== cls), dice) : named.length < SIZE ? fill([...named, cls], dice) : p.members; }),
     stance: (cls) => { write((p) => { p.stance = { ...p.stance, [cls]: nextStance(p.stance[cls]) }; }); crew.setStances(readPick(api).stance); },
     random: () => write((p) => { const { named, dice } = parts(p); p.members = fill(named, dice + 1 > SIZE - named.length ? 0 : dice + 1); }),
-    all: () => write((p) => { p.members = fill(available(api, p.mode).map((x) => x.cls).slice(0, SIZE), 0); }),
+    all: () => write((p) => { p.members = fill(available(api, p.mode).sort((a, b) => Number(!!a.self) - Number(!!b.self)).map(memberKey).slice(0, SIZE), 0); }),
     none: () => write((p) => { p.members = fill([], 0); }),
-    setMode: (v) => write((p) => { p.mode = v; const ok = new Set(available(api, v).map((x) => x.cls)), { named, dice } = parts(p); p.members = fill(named.filter((x) => ok.has(x)), dice); }),
+    setMode: (v) => write((p) => { p.mode = v; const ok = new Set(available(api, v).map(memberKey)), { named, dice } = parts(p); p.members = fill(named.filter((x) => ok.has(x)), dice); }),
     setSkills: (v) => write((p) => { p.skills = v; }),
     setMerc: (v) => write((p) => { p.merc = !!v; }),
     mercenaryScreen: () => { screen.close(); release(); openMerc?.(); },
@@ -249,7 +251,7 @@ function openMenu(api, openMerc) {
   const pick = readPick(api);
   const everyone = crew.roster({ includeFresh: true });
   const option = (x) => [x.cls, `${className(api, x.cls)}　Lv.${x.level}${x.fresh ? tr(api, "（新角色，限代練）", "（新角色，限代练）", " (new, training only)") : x.merc ? tr(api, "　有傭兵", "　有佣兵", " + mercenary") : ""}`];
-  const members = [["random", tr(api, "隨機", "随机", "Random")], ...everyone.map(option), ["none", tr(api, "不帶", "不带", "Empty")]];
+  const members = [["random", tr(api, "隨機", "随机", "Random")], ...everyone.map(option), ["self", className(api, api.game.raw()?.kit?.id) + tr(api, "（目前職業）", "（当前职业）", " (current class)")], ["none", tr(api, "不帶", "不带", "Empty")]];
   const ready = everyone.filter((x) => !x.fresh).length;
   const note = tr(api, `最多帶七名隊友，連你一場八人。練過的角色有 ${ready} 個。`, `最多带七名队友，连你一场八人。练过的角色有 ${ready} 个。`, `Bring up to seven teammates for a party of eight. You have ${ready} other character(s) ready.`)
     + (ready < everyone.length ? tr(api, "\n選「代練」可以帶還沒練過的職業，從 1 級開始升級。", "\n选“代练”可以带还没练过的职业，从 1 级开始升级。", "\nTraining mode can also bring new classes from level 1.") : "");
@@ -274,7 +276,7 @@ function openMenu(api, openMerc) {
   }, (id, v, form) => {
     const slots = Array.from({ length: SIZE }, (_, i) => v["m" + i]);
     if (id === "none") { for (let i = 0; i < SIZE; i++) form.set("m" + i, "none"); return true; }
-    if (id === "full") { for (let i = 0; i < SIZE; i++) form.set("m" + i, "random"); return true; }
+    if (id === "full") { const list = available(api, v.mode).sort((a, b) => Number(!!a.self) - Number(!!b.self)); for (let i = 0; i < SIZE; i++) form.set("m" + i, list[i] ? memberKey(list[i]) : "none"); return true; }
     if (id === "reroll") {
       // 維持目前人數，重新抽一批人
       const count = slots.filter((m) => m !== "none").length || 3, list = choose(available(api, v.mode), Array(count).fill("random"));
@@ -304,7 +306,7 @@ function render(api) {
   if (state.note) lines.push(state.note);
   for (const m of live || state.last || []) {
     const hp = m.maxLife > 0 ? Math.max(0, Math.round(m.life / m.maxLife * 100)) : 0;
-    const up = m.level - (state.levels[m.cls] ?? m.level);
+    const up = m.level - (state.levels[memberKey(m)] ?? m.level);
     lines.push(`${className(api, m.cls)} Lv.${m.level}${up > 0 ? `（+${up}）` : ""}　` + (m.down !== null ? tr(api, `倒地，${m.down} 秒後復活`, `倒地，${m.down} 秒后复活`, `down, back in ${m.down}s`) : `${hp}%`));
   }
   if (live) state.last = live;
@@ -327,7 +329,7 @@ async function gather(api) {
   if (!team.length) { mine.note = tr(api, "沒有可以出戰的隊友", "没有可以出战的队友", "No teammates available"); render(api); return; }
   mine.note = tr(api, "隊友集合中…", "队友集合中…", "Gathering the party…");
   render(api);
-  const result = await crew.assemble(team.map((x) => ({ cls: x.cls, name: className(api, x.cls), fresh: x.fresh })), {
+  const result = await crew.assemble(team.map((x) => ({ cls: x.cls, self: !!x.self, name: className(api, x.cls), fresh: x.fresh })), {
     xpShare: pick.mode === "training" ? 1 : api.settings.get("normalXpShare"),
     skills: pick.skills,
     merc: pick.merc,
@@ -339,7 +341,7 @@ async function gather(api) {
   if (state !== mine) return;
   mine.note = "";
   if (!result.ok) { mine.note = result.reason || tr(api, "隊友無法出場", "队友无法出场", "Teammates could not join"); api.log.warn(mine.note); return; }
-  for (const x of team) mine.levels[x.cls] = x.level;
+  for (const x of team) mine.levels[memberKey(x)] = x.level;
   talk.at = 0; talk.idleAt = Date.now() + 6000;
   speak(api, pickOne(result.members), LINES.start, { force: true });
   api.log.info(tr(api, `隊伍集合完成：${result.members.map((c) => className(api, c)).join("、")}`, `队伍集合完成：${result.members.map((c) => className(api, c)).join("、")}`, `Party ready: ${result.members.map((c) => className(api, c)).join(", ")}`));

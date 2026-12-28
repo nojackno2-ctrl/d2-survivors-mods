@@ -83,12 +83,13 @@ const partyPanel = (() => {
           }
           place(face, SLOT.x, y, SLOT.size, SLOT.size - 1); Object.assign(face.style, { imageRendering: "pixelated", objectFit: "cover", filter: self || p.state === "in" ? "" : "grayscale(1) brightness(.55)", pointerEvents: "none" }); panel.append(face);
         }
-        addText(p.name || className(p.cls), 56, y + 2, self ? 240 : p.stance ? 116 : 160, 18, "font16", color);
-        addText(`${label("等級", "Level")} ${p.level ?? 1}${p.status ? label("　", "  ") + p.status : p.merc ? label("　傭兵", "  merc") : ""}`, 56, y + 20, self ? 240 : p.stance ? 116 : 160, 14, "font8", color);
-        if (!self) {
-          if (p.stance) button("stance:" + p.cls, p.stance.word, [174, y + 6, 50, 22], () => handlers.stance?.(p.cls), p.stance.hint);
+        addText(p.name || className(p.cls), 56, y + 2, p.stance ? 116 : 160, 18, "font16", color);
+        addText(`${label("等級", "Level")} ${p.level ?? 1}${p.status ? label("　", "  ") + p.status : p.merc ? label("　傭兵", "  merc") : ""}`, 56, y + 20, p.stance ? 116 : 160, 14, "font8", color);
+        {
+          if (p.stance) button("stance:" + (self ? "self" : p.cls), p.stance.word, [174, y + 6, 50, 22], () => handlers.stance?.(p.cls), p.stance.hint);
           const words = p.state === "in" ? label("離開", "Leave") : label("邀請", "Invite");
-          button("row:" + p.cls, words, [226, y + 6, 66, 22], () => handlers.toggle?.(p.cls), [words, p.name, p.status].filter(Boolean).join(" — "));
+          const hint = self ? (typeof tr === "function" ? tr("邀請一名和你同職業、同裝備的隊友", "邀请一名和你同职业、同装备的队友", "Invite a teammate with your class and equipment") : "Invite a teammate with your class and equipment") : [words, p.name, p.status].filter(Boolean).join(" — ");
+          button("row:" + (self ? "self" : p.cls), words, [226, y + 6, 66, 22], () => handlers.toggle?.(self ? "self" : p.cls), hint);
         }
       };
       row(model.self || {}, 0, true);

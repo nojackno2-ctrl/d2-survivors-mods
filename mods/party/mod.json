@@ -2,7 +2,7 @@
   "schema": 1,
   "specVersion": "0.2.0",
   "id": "community.party",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "authors": [
     "Community"
   ],
@@ -15,37 +15,37 @@
     "en": "Party"
   },
   "descriptions": {
-    "zh-TW": "存檔裡的其他職業變成隊友，不論打什麼模式都一起出戰。",
-    "en": "Your other characters join you as teammates in every mode."
+    "zh-TW": "邀請存檔裡的角色或目前職業的分身，不論什麼模式都一起出戰。",
+    "en": "Invite your characters or a clone of your current class in every mode."
   },
   "guide": {
     "zh-TW": [
       "打開後，任務、恐怖層、圍城、工欲善其事和其他玩法都會帶隊友，進度照原版計算。按遊戲下方小面板的「隊伍」按鈕打開隊伍畫面，按一下就邀請或讓隊友離開。最多七名，連你一場八人；沒選過就隨機帶三名。",
-      "隊友是你存檔裡的其他職業，用他們自己的裝備、技能和恰西升級戰鬥，輸出和你親自操作時相同。副手武器有戰嘯等技能時會自己換過去施放。傭兵也會上前作戰，光環照樣有效。",
+      "隊友用自己的裝備、技能和恰西升級戰鬥，副手有戰嘯時會自己換手，傭兵也會上前作戰。也可邀請目前職業的分身，同裝備與技能，帶自己的傭兵；分身跟你升級但不另外存檔，你的進度照常保存。",
       "隊友會自己走位、找目標和閃避。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。",
       "隊伍畫面可以分別設定每名隊友怎麼打，戰鬥中改也馬上生效。智慧（預設）：看情況自己決定進退。好戰：自己跑出去打怪。防禦：待在你旁邊躲怪物，近戰職業會很少出手。",
       "隊友不會換裝備。想調整裝備或技能，請切換到那個角色自己改。",
       "代練模式：用你主要在玩的職業帶小隻快速練等。隊友得到全部經驗，還沒練過的職業也能從 1 級加入。一般模式則得到一半經驗。工欲善其事原版就不給經驗，隊友也一樣。",
-      "隊友升級會自動選技能，可選「均衡」或「專精主力技能」。經驗、等級和技能會存回該角色，關掉 mod 也保留。",
+      "隊友升級會自動選技能，可選「均衡」或「專精主力技能」。其他角色的經驗、等級和技能會存回該角色，關掉 mod 也保留。",
       "隊伍的加成會互相影響：聖騎士和傭兵的靈氣、德魯伊的靈魂照到附近的人，戰嘯分給喊的當下在附近的人。同一種只取最強的，不同種可以同時有。",
       "怪物會像《暗黑破壞神 2》多人遊戲一樣變強：每多一名隊友，血量多 50%，傷害多約 6%，數量多 10%。獎勵也照原版變多：每多一人經驗多 50%，裝備和金幣三人約 2 倍、八人約 2.6 倍。沒帶人就全部恢復，數值都能在設定調整。",
       "隊友三不五時會說話：會互虧、鬥嘴，倒地被吐槽，還會抱怨你都不幫他換裝備。可以調整頻率或關閉。",
       "在營地時，其他角色和他們的傭兵會在你附近走動，也會站在倉庫或傳送點旁。點他們一樣可以切換角色。",
-      "你和隊友得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用原版接著玩。"
+      "你和其他角色得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用原版接著玩。"
     ],
     "en": [
       "When on, teammates join quests, Terror tiers, sieges, crafting runs and other modes, with normal progress. Click the game's Party button to invite up to seven; the default is three random ones.",
-      "Teammates are the other classes in your save, with their own gear, skills and Charsi upgrades. They hit as hard as when you play them, cast shouts from the second weapon set and bring mercenaries.",
+      "Other characters use their gear, skills and Charsi upgrades, cast shouts from their second weapon set and bring mercenaries.",
       "They move, aim and dodge on their own. Portraits at the top left show life and level. A fallen teammate returns after 30 seconds with no penalty.",
       "Set how each teammate fights in the party screen, even mid-battle. Smart (default) decides when to push or fall back, Attack runs ahead to fight, and Guard stays beside you and avoids monsters.",
       "Teammates never change gear. To adjust gear or skills, switch to that character yourself.",
       "Training mode lets your main character level others fast: teammates earn full experience, and new classes can join from level 1. Normal mode gives them half.",
-      "Teammates choose skills automatically when they level up. Experience, levels and skills are saved to that character and stay when the mod is off.",
+      "Teammates choose skills automatically when they level up. Other characters' experience, levels and skills are saved and stay when the mod is off.",
       "Party buffs are shared: auras from Paladins and mercenaries and Druid spirits reach anyone nearby, and shouts reach those near the caster. Only the strongest of the same kind counts.",
       "Monsters scale like Diablo II multiplayer: each teammate adds 50% life, 6% damage and 10% more monsters. Rewards grow too: 50% more experience each, and 2x loot for three or 2.6x for eight.",
       "Teammates talk now and then. They tease each other, mock whoever falls and complain that you never upgrade their gear. You can change how often or turn it off.",
       "In camp your other characters and their mercenaries wander around near you and stop by the stash or waypoint. Click one to switch to it as usual.",
-      "Experience, levels, items and gold you and your teammates earn are saved, and the save keeps working in the original game."
+      "Invite a clone with your gear, skills and mercenary. It levels with you but is not saved separately; your progress saves normally."
     ]
   },
   "game": {

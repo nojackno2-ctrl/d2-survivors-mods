@@ -148,7 +148,7 @@ function makeGame({ mode = "sc", online = false } = {}) {
   return { g, proto, root };
 }
 
-function makeStubLoad({ onSnapshot } = {}) {
+function makeStubLoad({ onSnapshot, onLook, heroOf } = {}) {
   const seenSaves = [], kept = [];
   const fnCache = new Map();
   const makeStub = (file, name) => {
@@ -163,14 +163,14 @@ function makeStubLoad({ onSnapshot } = {}) {
         return {
           kitOf: (cls) => ({ id: cls, name: cls, setUp() {}, modes: { run: "RN" } }),
           newBuild: () => ({ level: 1, skills: [], passives: {}, history: [], attributes: {} }),
-          heroOf: (save, cls) => { seenSaves.push(save); return save.heroes?.[cls]?.kept || save.heroes?.[cls]?.run || null; },
+          heroOf: (save, cls) => { seenSaves.push(save); return heroOf ? heroOf(save, cls) : save.heroes?.[cls]?.kept || save.heroes?.[cls]?.run || null; },
           applyRanks: (save, build) => { (globalThis.__ranks ||= []).push([save.ranks ?? null, !!build.skills?.length]); },
           loadBuild: (dst, src) => Object.assign(dst, JSON.parse(JSON.stringify(src))),
           replayHistory: () => {},
           gearTotals: () => ({}),
           activeGear: (gear) => gear,
           classSheets: async () => ({ anims: { idle: {} } }),
-          wornLook: async (kit) => ({ stride: 12, anims: {}, sheets: new Set([kit.id + "/worn"]) }),
+          wornLook: async (kit) => onLook ? onLook(kit) : ({ stride: 12, anims: {}, sheets: new Set([kit.id + "/worn"]) }),
           plainLook: () => ({ stride: 12, anims: {} }),
           levelCards: () => [{ type: "skill", id: "fireball" }],
           weaponOf: () => null,
@@ -420,6 +420,36 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     console.log("✔ 升級後的經驗每次都能寫回");
   }
 
+  // 目前職業分身使用即時角色，經驗只留在這一場，換職業後也不可寫回
+  {
+    const { g, root } = makeGame(), stub = makeStubLoad();
+    g.hero = { kit: g.kit, level: 30, xp: 1234, build: { level: 30, skills: [{ id: "live", level: 8 }], history: Array(29).fill("level"), attributes: {} }, pendingLevelUps: 0 };
+    const a = actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: stub.load });
+    assert.ok(!a.roster().some((x) => x.cls === "amazon")); assert.equal(a.roster({ includeSelf: true }).find((x) => x.self).level, 30);
+    assert.equal((await a.assemble([{ cls: "amazon" }])).ok, false);
+    const before = JSON.stringify(g.save), build = JSON.stringify(g.build);
+    assert.equal((await a.assemble([{ cls: "amazon", self: true }, { cls: "amazon", self: true }, { cls: "sorceress" }], { xpShare: 0 })).ok, true);
+    assert.deepEqual(a.status().members.map((x) => [x.cls, x.self, x.level]), [["amazon", true, 30], ["sorceress", false, 12]]);
+    assert.equal(stub.seenSaves.at(-1).heroes.amazon.run.build.skills[0].id, "live");
+    g.gainXp(2000); assert.deepEqual(a.status().members.map((x) => x.gained), [2000, 0]); assert.equal(a.status().members[0].level, 32);
+    g.kit = { id: "paladin" }; assert.deepEqual(a.commit(), []); assert.equal(JSON.stringify(g.save), before); a.dismiss(); assert.equal(JSON.stringify(g.save), before); assert.notEqual(JSON.stringify(g.build), "");
+    assert.equal(JSON.stringify(g.build), build);
+    g.kit = g.hero.kit; assert.equal((await a.assemble([{ cls: "amazon", self: true }, { cls: "sorceress" }], { xpShare: 1 })).ok, true);
+    const selfSave = JSON.stringify(g.save.heroes.amazon); g.gainXp(1000); g.kit = { id: "paladin" }; assert.deepEqual(a.commit().map((x) => x.cls), ["sorceress"]); assert.equal(JSON.stringify(g.save.heroes.amazon), selfSave); a.dismiss(); assert.equal(JSON.stringify(g.save.heroes.amazon), selfSave); a.destroy();
+    console.log("✔ 分身即時資料、獨立經驗與換職業後的存檔隔離");
+  }
+  {
+    const { g, root } = makeGame(), look = { stride: 12, anims: {}, sheets: new Set(["共用"]) };
+    g.drawnLook = look; g.hero = { kit: g.kit, level: 1, xp: 0, build: { level: 1, skills: [], history: [], attributes: {} } };
+    const stub = makeStubLoad({ onLook: () => look, heroOf: (save, cls) => { const h = save.heroes?.[cls], r = h?.run ?? h?.kept; return r?.run?.level > 1 ? r : null; } });
+    const a = actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: stub.load });
+    assert.equal((await a.assemble([{ cls: "amazon", self: true }])).ok, true, "一級分身應當成新角色"); a.dismiss(); assert.ok(stub.kept.includes(look), "共用外觀收隊後仍由主角使用");
+    const fail = makeStubLoad({ onSnapshot: () => { throw new Error("快照失敗"); } });
+    const b = actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: fail.load });
+    assert.equal((await b.assemble([{ cls: "amazon", self: true }])).ok, true); assert.equal(b.status().members[0].level, 20, "快照失敗時使用原存檔複本"); b.destroy(); a.destroy();
+    console.log("✔ 一級分身、快照失敗與共用外觀");
+  }
+
   // 4c. 隊友與營地走動的外觀要登記成使用中：沒登記會被遊戲回收，還在畫面上就會讓整個遊戲停住（2026-12-27）
   {
     const { g, root } = makeGame({ mode: "sc" }), stub = makeStubLoad(), sheets = () => stub.kept.flatMap((x) => [...x.sheets]).sort();
@@ -546,6 +576,8 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     assert.ok(items > 370 && items < 440, "三人約兩倍掉落：" + items); assert.equal(drops[0].itemLevel, 90); assert.ok(drops.every((d) => d.source === "actBoss"), "精華等特殊掉落不變"); assert.equal(gold.value, 202); run(1); assert.equal(gold.value, 202, "金幣只加一次"); assert.equal(foe.xp, 200);
     assert.deepEqual([a.report().rewards.xp, a.report().rewards.loot], [2, 2.02]);
     a.dismiss(); assert.equal(bag(g.world).length, 0, "收隊要收回靈氣"); assert.equal(state(g.world, "barbarian").buffs.orders, undefined); assert.equal(state(g.world, "druid").spirit, null); assert.equal(foe.xp, 100); assert.equal(Object.hasOwn(g.world, "dropLog"), false);
+    g.hero = { kit: g.kit, level: 20, xp: 0, build: { level: 20, skills: [], history: Array(19).fill("level"), attributes: {} } }; const ownBuff = { until: g.world.time + 100, life: 2, guard: 2, skill: "battleOrders" }; state(g.world, "barbarian").buffs.orders = ownBuff;
+    assert.equal((await a.assemble([{ cls: "amazon", self: true }, { cls: "paladin" }])).ok, true); run(1); assert.equal(bag(g.world).length, 2, "分身與其他隊友的靈氣各自保留"); a.dismiss(); assert.equal(state(g.world, "barbarian").buffs.orders, ownBuff, "收隊不可清除主角自己的戰嘯");
     a.destroy(); console.log("✔ 靈氣、戰嘯、靈魂互相影響，經驗與掉寶依人數增加，收隊還原");
   }
 

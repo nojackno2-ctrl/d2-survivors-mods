@@ -1282,6 +1282,24 @@ console.log("✔ 回營地結算原因正確");
   console.log("✔ 範例 mod（限時搶金）通過");
 }
 
+// 隊伍：分身不參與隨機，全員優先其他職業，舊的目前職業名稱不佔位
+{
+  const vm = require("node:vm"), src = readMod("party").source.replace("export default", "globalThis.setCrew = (x) => { crew = x; }; globalThis.mod =");
+  const ctx = vm.createContext({ Math, Date, console }); vm.runInContext(src, ctx);
+  const list = [{ cls: "paladin", level: 10 }, { cls: "sorceress", level: 9 }, { cls: "amazon", self: true, level: 20 }];
+  const choose = vm.runInContext("choose", ctx); for (let i = 0; i < 20; i++) assert.ok(!choose(list, ["random", "random", "random"]).some((x) => x.self));
+  let saved = { members: ["amazon", "paladin", "random", "random", "random", "random", "random"], mode: "normal" }, model, handlers;
+  const api = { game: { raw: () => ({ kit: { id: "amazon" }, camp: {}, level: 20 }) }, storage: { get: () => saved, set: (_k, v) => { saved = v; } }, lang: "zh-TW" };
+  ctx.setCrew({ roster: (opts) => opts.includeSelf ? list.slice() : list.filter((x) => !x.self), status: () => ({ members: [{ cls: "amazon", self: true, down: null }] }), face: () => null, setStances() {} });
+  vm.runInContext("partyPanel.create = () => ({ open(m, h) { globalThis.capture(m, h); return true; }, update(m) { globalThis.capture(m); }, isOpen() { return false; } })", ctx);
+  ctx.capture = (m, h) => { model = m; if (h) handlers = h; }; vm.runInContext("openScreen", ctx)(api);
+  assert.equal(model.mapSize, 6); assert.match(model.self.status, /分身出戰中/); handlers.toggle("self"); assert.ok(saved.members.includes("self")); assert.equal(model.mapSize, 7);
+  handlers.all(); assert.equal(JSON.stringify(saved.members.slice(0, 3)), JSON.stringify(["paladin", "sorceress", "self"]));
+  handlers.setMode("training"); assert.ok(saved.members.includes("self"));
+  list.splice(0, list.length, ...["paladin", "sorceress", "necromancer", "barbarian", "druid", "assassin", "warlock"].map((cls) => ({ cls, level: 10 })), { cls: "amazon", self: true, level: 20 }); handlers.all(); assert.equal(saved.members.length, 7); assert.ok(!saved.members.includes("self"), "七名其他職業已滿時不可擠掉他們");
+  console.log("✔ 分身選擇、隨機、全員順序與人數");
+}
+
 // 隊伍：換幕、開角色畫面、陣亡後接續都還是同一局，怪物倍率要保留；回營地才清掉
 {
   const vm = require("node:vm"), src = readMod("party").source.replace("export default", "globalThis.setCrew = (x) => { crew = x; }; globalThis.mod =");

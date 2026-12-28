@@ -149,7 +149,7 @@ const actorsLib = (() => {
       return seenClasses || CLASSES.filter((c) => c !== "warlock");
     }
     /** 存檔裡能當隊友的職業（不含目前操作的）。fresh＝還沒練過，只有代練時可用。 */
-    function roster({ includeFresh = false } = {}) {
+    function roster({ includeFresh = false, includeSelf = false } = {}) {
       const g = getGame(), save = g?.save;
       if (!save || online()) return [];
       const ids = [...new Set([...Object.keys(save.heroes || {}), ...(includeFresh ? knownClasses(g) : [])])];
@@ -160,7 +160,9 @@ const actorsLib = (() => {
         if (!rec && !includeFresh) continue;
         out.push({ cls, level: rec?.run?.level || 1, xp: rec?.run?.xp || 0, fresh: !rec, gear: Object.values(save.equippedByClass?.[cls] || {}).filter(Boolean).length, merc: merc?.active && !merc.hired?.[merc.active]?.dead ? merc.active : null });
       }
-      return out.sort((a, b) => b.level - a.level);
+      out.sort((a, b) => b.level - a.level);
+      if (includeSelf && g.kit?.id) { const cls = g.kit.id, merc = save.mercs?.[cls]; out.push({ cls, self: true, fresh: false, level: g.level ?? g.world?.player?.level ?? 1, gear: Object.values(save.equippedByClass?.[cls] || {}).filter(Boolean).length, merc: merc?.active && !merc.hired?.[merc.active]?.dead ? merc.active : null }); }
+      return out;
     }
 
     // ── 外觀登記 ──
@@ -171,6 +173,7 @@ const actorsLib = (() => {
       const g = getGame();
       if (!native?.keepLooks || !g) return;
       const list = new Set(looks);
+      if (g.drawnLook) list.add(g.drawnLook);
       for (const h of g.camp?.heroes || []) list.add(h.look);
       try { native.keepLooks([...list].filter((x) => typeof x?.sheets?.has === "function")); } catch (e) { emit("error", "外觀登記失敗：" + (e?.message || e)); }
     }
@@ -260,7 +263,7 @@ const actorsLib = (() => {
       w.layer.addChild(player.sprite);
       if (opts.merc !== false) { try { F.bringMerc(); } catch (e) { emit("error", `隊友 ${cls} 的傭兵無法出場：${e?.message || e}`); } }
       const melee = opts.melee ?? MELEE.has(cls);
-      const actor = { look, rest, drawn: new Set(), corpse: null, cls, name: opts.name || kit.name, F, W, w, player, melee, down: null, moving: false, aiAt: 0, goal: null, turn: Math.random() < 0.5 ? -1 : 1, range: 170 + Math.random() * 70, shiftAt: 0, wander: 0, target: null, hits: new WeakSet(), hurtAt: 0, owed: 0, errors, startXp: F.xp, startLevel: level, gained: 0, kills: 0, fresh: !rec, label: null };
+      const actor = { look, rest, drawn: new Set(), corpse: null, cls, self: !!opts.self, name: opts.name || kit.name, F, W, w, player, melee, down: null, moving: false, aiAt: 0, goal: null, turn: Math.random() < 0.5 ? -1 : 1, range: 170 + Math.random() * 70, shiftAt: 0, wander: 0, target: null, hits: new WeakSet(), hurtAt: 0, owed: 0, errors, startXp: F.xp, startLevel: level, gained: 0, kills: 0, fresh: !rec, label: null };
       nameTag(g, actor, level);
       actor.asReal = asReal; actor.reserve = reserveCasts(actor);
       self = actor; joined = true;
@@ -328,7 +331,7 @@ const actorsLib = (() => {
         for (const s of lent.values()) n.dropAura(a.W, s); // 先拿掉別人給的，才看得出哪些是他自己和他傭兵的
         if (alive_(a)) for (const x of n.aurasOf(a.W)) {
           const from = x.from === "mercenary" ? a.W.merc?.standing !== false && a.W.merc?.player : a.player;
-          if (from && PARTY_AURAS.has(x.id)) given.push({ to: a, centre: from, id: x.id, level: x.level, d2Level: x.d2, caster: a.W, key: (a.hero ? "hero" : a.cls) + (from === a.player ? ":" : ":merc:") + x.id });
+          if (from && PARTY_AURAS.has(x.id)) given.push({ to: a, centre: from, id: x.id, level: x.level, d2Level: x.d2, caster: a.W, key: (a.hero ? "hero" : a.self ? "self" : a.cls) + (from === a.player ? ":" : ":merc:") + x.id });
         }
       }
       for (const b of all) {
@@ -480,7 +483,7 @@ const actorsLib = (() => {
     function face(cls) {
       const g = getGame();
       if (!g) return null;
-      const who = party?.actors.find((a) => a.cls === cls)?.player.sprite || g.camp?.heroes?.find((h) => h.cls === cls)?.view || (g.kit?.id === cls ? g.world?.player?.sprite : null);
+      const who = (g.kit?.id === cls ? g.world?.player?.sprite : null) || party?.actors.find((a) => a.cls === cls)?.player.sprite || g.camp?.heroes?.find((h) => h.cls === cls)?.view;
       if (who && !who.destroyed) { const pic = spriteFace(g, who); if (pic) faces.set(cls, pic); }
       return faces.get(cls) || null;
     }
@@ -880,13 +883,14 @@ const actorsLib = (() => {
       try { F.keepClassArt(); F.borrowGearArt?.(); } catch {}
     }
     function shareXp(g, amount) {
-      if (!party || party.world !== g.world || !(amount > 0) || !(party.opts.xpShare > 0)) return;
+      if (!party || party.world !== g.world || !(amount > 0)) return;
       const gain = Object.getPrototypeOf(g).gainXp;
       for (const a of party.actors) {
-        if (a.down !== null || a.F.level >= MAX_LEVEL) continue;
+        const share = a.self ? 1 : party.opts.xpShare;
+        if (a.down !== null || a.F.level >= MAX_LEVEL || !(share > 0)) continue;
         const before = a.F.level;
-        a.gained += amount * party.opts.xpShare;
-        try { gain.call(a.F, amount * party.opts.xpShare); if (a.F.pendingLevelUps > 0) levelUps(a); } catch (e) { if (!a.xpFailed) { a.xpFailed = true; emit("error", `隊友 ${a.cls} 取得經驗失敗：${e?.message || e}`); } }
+        a.gained += amount * share;
+        try { gain.call(a.F, amount * share); if (a.F.pendingLevelUps > 0) levelUps(a); } catch (e) { if (!a.xpFailed) { a.xpFailed = true; emit("error", `隊友 ${a.cls} 取得經驗失敗：${e?.message || e}`); } }
         if (a.F.level > before) { a.player.life = a.player.maxLife; a.dirty = true; nameTag(g, a, a.F.level); party.opts.onLevel?.(a.cls, a.F.level); }
       }
     }
@@ -896,7 +900,7 @@ const actorsLib = (() => {
     const tierXp = (w) => w.craft ? 0 : 1 + (Number(w.terror?.tier) || 0) / 100;
     /** 主角滿級時遊戲不會掉經驗球：改看這一步裡新死掉的怪，把牠們的經驗分給隊友。 */
     function shareKills(g, w) {
-      if (!(party.opts.xpShare > 0) || !Array.isArray(w.enemies)) return;
+      if (!(party.opts.xpShare > 0) && !party.actors.some((a) => a.self) || !Array.isArray(w.enemies)) return;
       const watch = party.watch ??= [];
       if ((g.level || 0) >= MAX_LEVEL) {
         let xp = 0;
@@ -912,7 +916,7 @@ const actorsLib = (() => {
       if (!party || !g?.save || online() || party.opts.xpShare <= 0 || party.hardcore) return done;
       for (const a of party.actors) {
         const mine = { level: a.F.level, xp: a.F.xp };
-        if (a.cls === g.kit?.id || !(a.gained > 0) || !ahead(mine, a.saved)) continue;
+        if (a.self || a.cls === g.kit?.id || !(a.gained > 0) || !ahead(mine, a.saved)) continue;
         try {
           const shot = clone(native.snapshot(a.F.runHost()));
           const fault = heroFault(shot, a.cls);
@@ -1013,9 +1017,10 @@ const actorsLib = (() => {
       if (!hook(g)) { party = null; return { ok: false, reason: "遊戲版本不支援" }; }
       const save = copySave(g), failed = [];
       for (const m of members.slice(0, MAX_ACTORS)) {
-        if (!m?.cls || m.cls === g.kit?.id || mine.actors.some((a) => a.cls === m.cls)) continue;
+        if (!m?.cls || (m.cls === g.kit?.id) !== (m.self === true) || mine.actors.some((a) => a.cls === m.cls)) continue;
         try {
-          const a = await build(g, w, m.cls, { ...m, merc: mine.opts.merc }, save);
+          if (m.self) try { const shot = clone(native.snapshot(g.runHost())); if (shot?.run && shot?.build) (save.heroes ??= {})[m.cls] = { ...save.heroes?.[m.cls], kept: shot, run: shot }; } catch {}
+          const a = await build(g, w, m.cls, { ...m, fresh: m.fresh || (m.self && !native.heroOf(save, m.cls)), merc: mine.opts.merc }, save);
           if (party !== mine) { if (a) drop(a); return { ok: false, reason: "已離開關卡" }; }
           if (a) { a.saved = { level: a.startLevel, xp: a.startXp }; mine.actors.push(a); if (a.fresh || a.F.pendingLevelUps > 0) levelUps(a); addFace(g, a); }
         } catch (e) { failed.push({ cls: m.cls, reason: String(e?.message || e) }); emit("error", `隊友 ${m.cls} 無法出場：${e?.message || e}`); }
@@ -1034,7 +1039,7 @@ const actorsLib = (() => {
       return saved;
     }
     // 換場後舊隊伍要到下一次繪製才收掉：不是這一場的就當作沒有，怪物強度才不會套到上一場的人數
-    const status = () => party && party.world === (getGame()?.world ?? party.world) ? { steps: party.steps, avgMs: +party.avg.toFixed(3), every: party.every, members: party.actors.map((a) => ({ cls: a.cls, level: a.F.level, stance: stanceOf(a), mood: a.mood || null, peril: +(a.peril || 0).toFixed(2), xp: a.F.xp, gained: a.gained, life: Math.round(a.player.life), maxLife: Math.round(a.player.maxLife), down: a.down === null ? null : Math.max(0, Math.ceil(party.opts.reviveSec - a.down)), merc: !!a.W.merc?.standing, x: Math.round(a.player.x - party.world.player.x), y: Math.round(a.player.y - party.world.player.y), moving: a.moving, errors: [...a.errors], failed: a.failed || null })) } : null;
+    const status = () => party && party.world === (getGame()?.world ?? party.world) ? { steps: party.steps, avgMs: +party.avg.toFixed(3), every: party.every, members: party.actors.map((a) => ({ cls: a.cls, self: a.self, level: a.F.level, stance: stanceOf(a), mood: a.mood || null, peril: +(a.peril || 0).toFixed(2), xp: a.F.xp, gained: a.gained, life: Math.round(a.player.life), maxLife: Math.round(a.player.maxLife), down: a.down === null ? null : Math.max(0, Math.ceil(party.opts.reviveSec - a.down)), merc: !!a.W.merc?.standing, x: Math.round(a.player.x - party.world.player.x), y: Math.round(a.player.y - party.world.player.y), moving: a.moving, errors: [...a.errors], failed: a.failed || null })) } : null;
 
     // 給 CLI 與問題回報看的完整狀態：每名隊友與傭兵這一場的傷害（傷害統計和主角分開記）
     function report() {
