@@ -4,7 +4,7 @@
 
 《D2 Survivors》單機玩法 mod。每個 mod 各自獨立，想玩哪個就開哪個。
 
-> **必須搭配「D2 倖存者工具包」v1.2.16 以上才能使用。**
+> **必須搭配「D2 倖存者工具包」v1.2.17 以上才能使用。**
 > 官網下載：<https://d2-survivors-toolkit.nojackno2.workers.dev/>
 
 ## 怎麼安裝
@@ -12,41 +12,16 @@
 1. 到[官網](https://d2-survivors-toolkit.nojackno2.workers.dev/)下載並安裝工具包。
 2. 開啟工具包，進入「Mod」頁。這裡的 mod 會直接列出來，不必另外下載檔案。
 3. 按「安裝」，再打開開關。
-4. 啟動遊戲，在營地的傳送點選「Mod」進入。隊伍和每日任務不必另外進入，打開就生效。
+4. 啟動遊戲，在營地的傳送點選「Mod」進入。隊伍、巔峰等級和每日任務不必另外進入，打開就生效。
 
 ## 使用前先知道
 
 - 只限單機，線上模式不會載入。
 - 使用你原本的存檔，得到的經驗、等級、裝備和金幣都會存檔。關掉 mod 後，同一份存檔可以直接用原版遊戲接著玩。
-- 可以同時開多個 mod。無盡模式和頭目連戰從傳送點選；隊伍和每日任務打開就在所有模式生效。
+- 可以同時開多個 mod。無盡模式和頭目連戰從傳送點選；隊伍、巔峰等級和每日任務打開就在所有模式生效。
 - mod 以少為原則，只開想玩的就好。
 
 ## 玩法說明
-
-### 無盡模式
-
-同一個戰場一直打下去，一波比一波強，看你能撐到第幾波。
-
-- 從營地傳送點的「Mod」進入無盡模式，在同一個戰場一直打下去，不會換幕也不會通關。
-- 每 60 秒進入下一波，怪物的血量、傷害和數量會越來越高。
-- 每 5 波出現一隻頭目，並發一次金幣獎勵，波次越高給越多。
-- 陣亡或自己離開就結算，記錄最高波次、存活時間和擊殺數。
-- 自動戰鬥選「無盡模式（mod）」會自己拉開距離繞場、優先打頭目；可設定打到第幾波回營，或藥水用完就回營補給。
-- 這一局得到的經驗、等級、裝備和金幣都會存檔，中途離開或陣亡也留下。關掉 mod 後可以用同一份存檔玩原版。
-- 專家角色陣亡會真的死亡，所以專家模式預設不開放，可在設定中自行打開。
-
-### 頭目連戰
-
-一次上場 10 隻頭目，打完一波又一波，越後面越強。
-
-- 從營地傳送點的「Mod」進入頭目連戰，場上沒有小怪。
-- 每一波同時上場 10 隻頭目，從 14 種裡隨機抽，包含女伯爵、五大魔王和超級頭目，每一場的組合都不同。
-- 全部打倒後休息 5 秒再來下一波，每一波都更強。預設 5 波，波數設 0 會一直打到陣亡。
-- 每完成一波都發金幣，波次越高越多；全部打完再送一件高階獨特裝備，隨機屬性全部是最高值。
-- 打完最後一波有 10 秒撿東西，接著自動回營地。
-- 覺得太難或太簡單，可以在設定調整每波數量、頭目血量和每波變強的幅度。
-- 自動戰鬥選「頭目連戰（mod）」會打最近的頭目並保持距離，打完回營補給再開下一場。
-- 得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用同一份存檔玩原版。不會推進主線或恐怖層，專家模式預設不開放。
 
 ### 隊伍
 
@@ -65,6 +40,20 @@
 - 在營地時，其他角色和他們的傭兵會在你附近走動，也會站在倉庫或傳送點旁。點他們一樣可以切換角色。
 - 你和其他角色得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用原版接著玩。
 
+### 巔峰等級
+
+滿級後繼續累積巔峰經驗，在營地分配能力。
+
+- 怎麼獲得：角色滿 99 級後打怪開始累積巔峰經驗（召喚物、可破壞物與訓練模式不計算，恐怖層經驗較多）。
+- 每級自動：每升 1 級自動 +1% 魔法尋寶、+1% 金幣尋獲，無上限且不需配點。
+- 四大類：每 2 級依核心、攻擊、防禦、通用輪流給 1 點到 400 級（各 50 點）；之後每 10 級給核心 1 點。無遞減。
+- 突破抗性：每點讓怪物抗性下限降低 0.1%（從 -100% 往下延伸），需先把抗性壓到 -100% 以下才有用。
+- 傳奇節點：50／150／300／500／800 級各開啟 1 格，每 50 級得 1 階（每格最多 5 階）。依攻擊／防禦／通用／特殊上色；專家模式不提供不滅。
+- 操作方式：在營地開啟巔峰畫面，一頁即可完成配點；按住加減鈕連續調整，Shift 一次 10 點，Ctrl 一次加滿，重置需連按兩次，Esc 先關清單再關畫面。
+- 共用與隊友：同模式所有角色共用等級與配點，普通與專家分開（專家預設關閉）。滿 99 級隊友也會套用，主屬性依各角色配點自動決定。
+- 停用之後：加成只在 mod 開啟時有效；關閉後等級與配點會保留，原版存檔不變可接著玩。靠巔峰打下的恐怖層紀錄會保留，停用後可能打不動同一層。
+- 尋寶和金幣加成與層數加成相加，層數越高效果越不明顯。可在設定調整經驗倍率、隊友套用、升級通知與專家模式開關。
+
 ### 每日任務
 
 每天三個有難度的任務，打任何關卡都會累積，獎勵是屬性全滿的高階獨特裝備、鑰匙和金幣。
@@ -77,6 +66,31 @@
 - 三個都完成，再送三種鑰匙各一把和一個赦免徽章；每連續完成 7 天，再送兩件屬性全滿的高階獨特裝備。
 - 金幣直接入帳，物品在戰鬥中掉在你腳邊，記得撿。回營地才完成的，下一場戰鬥再掉。
 - 獎勵都是遊戲原版的物品，關掉 mod 後照樣能用。任務依電腦日期每天更換，不能重複領獎。
+
+### 頭目連戰
+
+一次上場 10 隻頭目，打完一波又一波，越後面越強。
+
+- 從營地傳送點的「Mod」進入頭目連戰，場上沒有小怪。
+- 每一波同時上場 10 隻頭目，從 14 種裡隨機抽，包含女伯爵、五大魔王和超級頭目，每一場的組合都不同。
+- 全部打倒後休息 5 秒再來下一波，每一波都更強。預設 5 波，波數設 0 會一直打到陣亡。
+- 每完成一波都發金幣，波次越高越多；全部打完再送一件高階獨特裝備，隨機屬性全部是最高值。
+- 打完最後一波有 10 秒撿東西，接著自動回營地。
+- 覺得太難或太簡單，可以在設定調整每波數量、頭目血量和每波變強的幅度。
+- 自動戰鬥選「頭目連戰（mod）」會打最近的頭目並保持距離，打完回營補給再開下一場。
+- 得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用同一份存檔玩原版。不會推進主線或恐怖層，專家模式預設不開放。
+
+### 無盡模式
+
+同一個戰場一直打下去，一波比一波強，看你能撐到第幾波。
+
+- 從營地傳送點的「Mod」進入無盡模式，在同一個戰場一直打下去，不會換幕也不會通關。
+- 每 60 秒進入下一波，怪物的血量、傷害和數量會越來越高。
+- 每 5 波出現一隻頭目，並發一次金幣獎勵，波次越高給越多。
+- 陣亡或自己離開就結算，記錄最高波次、存活時間和擊殺數。
+- 自動戰鬥選「無盡模式（mod）」會自己拉開距離繞場、優先打頭目；可設定打到第幾波回營，或藥水用完就回營補給。
+- 這一局得到的經驗、等級、裝備和金幣都會存檔，中途離開或陣亡也留下。關掉 mod 後可以用同一份存檔玩原版。
+- 專家角色陣亡會真的死亡，所以專家模式預設不開放，可在設定中自行打開。
 
 ## 自己做 mod
 
@@ -98,7 +112,7 @@ node tools/build-release.cjs  # 產生 dist/ 的發布檔與清單
 
 Single-player gameplay mods for *D2 Survivors*. Each mod stands alone, so you only turn on what you want to play.
 
-> **These mods require the D2 Survivors Toolkit v1.2.16 or later.**
+> **These mods require the D2 Survivors Toolkit v1.2.17 or later.**
 > Get it from the official site: <https://d2-survivors-toolkit.nojackno2.workers.dev/>
 
 ### Install
@@ -106,40 +120,15 @@ Single-player gameplay mods for *D2 Survivors*. Each mod stands alone, so you on
 1. Download and install the toolkit from the [official site](https://d2-survivors-toolkit.nojackno2.workers.dev/).
 2. Open the toolkit and go to the "Mod" page. These mods are already listed there, so there is nothing else to download.
 3. Click Install, then switch the mod on.
-4. Start the game and choose "Mod" at the camp waypoint. Party and Daily Quests need no entry; they work as soon as they are on.
+4. Start the game and choose "Mod" at the camp waypoint. Party, Paragon Levels and Daily Quests need no entry; they work as soon as they are on.
 
 ### Good to know
 
 - Single-player only. Mods never load in online mode.
 - They use your normal save. Experience, levels, items and gold you earn are saved. Turn a mod off and keep playing the same save in the base game.
-- Several mods can be on at once. Endless Mode and Boss Rush are picked at the waypoint; Party and Daily Quests work in every mode once turned on.
+- Several mods can be on at once. Endless Mode and Boss Rush are picked at the waypoint; Party, Paragon Levels and Daily Quests work in every mode once turned on.
 
 ### How to play
-
-#### Endless Mode
-
-One battlefield, endless waves that keep getting stronger. See how long you last.
-
-- Enter from the "Mod" entry at the camp waypoint. You fight on a single battlefield with no act change and no victory screen.
-- A new wave starts every 60 seconds. Monster life, damage and numbers keep rising.
-- A boss appears every 5 waves along with a gold reward that grows with the wave.
-- The run is scored when you die or leave: best wave, time survived and kills.
-- Auto battle has its own "Endless Mode (mod)" option that kites and focuses bosses. You can set a wave to return at, or return when potions run out.
-- Experience, levels, items and gold you earn are saved, even if you leave early or die. Turn the mod off and keep playing the same save.
-- Death is permanent for hardcore characters, so hardcore is off by default. You can allow it in the settings.
-
-#### Boss Rush
-
-Ten bosses at once, wave after wave, each stronger than the last.
-
-- Enter from the "Mod" entry at the camp waypoint. There are no regular monsters.
-- Each wave sends in 10 bosses at once, drawn at random from 14, including the Countess, the five act bosses and the uber bosses. Every run is different.
-- Defeat them all, rest 5 seconds, then face the next, stronger wave. The default is 5 waves; set it to 0 to fight until you die.
-- Every wave pays gold, more each time. Clearing the last one also drops a high-level unique item with perfect rolls.
-- You have 10 seconds to loot after the last wave, then you return to camp.
-- Too hard or too easy? Change the bosses per wave, boss life and wave growth in the settings.
-- Auto battle has its own "Boss Rush (mod)" option that fights the nearest boss while keeping its distance, then restocks and starts again.
-- Experience, levels, items and gold are saved, and the same save works without the mod. Campaign and Terror progress never change. Hardcore is off by default.
 
 #### Party
 
@@ -158,6 +147,20 @@ Invite your characters or a clone of your current class in every mode.
 - In camp your other characters and their mercenaries wander around near you and stop by the stash or waypoint. Click one to switch to it as usual.
 - Invite a clone with your gear, skills and mercenary. It levels with you but is not saved separately; your progress saves normally.
 
+#### Paragon Levels
+
+Earn Paragon experience at maximum level and assign bonuses in camp.
+
+- How to earn: After level 99, defeat monsters to earn Paragon XP (summons, breakables, and training give none; Terror tiers yield more).
+- Auto per level: Each Paragon level automatically grants +1% Magic Find and +1% Gold Find with no cap.
+- Core groups: Gain 1 point every 2 levels rotating Core, Attack, Defense, Utility up to level 400 (50 each), then +1 Core every 10 levels. No diminishing returns.
+- Resist floor: Each point lowers monsters' resistance floor by 0.1% below -100%. Lower their resistance to the cap first for it to help.
+- Legendary nodes: Slots unlock at 50, 150, 300, 500, and 800. Gain 1 rank every 50 levels (max 5 per slot). Color-coded by type; Immortal is disabled in Hardcore.
+- Controls: Open in camp. Hold +/− to repeat, Shift ±10, Ctrl max. Press Reset twice to confirm. Esc closes the picker first, then the panel.
+- Shared build: All characters in a mode share level and build. Normal and Hardcore are separate. Level 99 teammates benefit; primary attribute follows each hero.
+- When disabled: Bonuses apply only while enabled. Progress remains and vanilla saves stay playable. Terror records remain, though the same tier may be harder.
+- Magic and gold find add to tier bonuses, so higher tiers see smaller relative gains. Adjust XP rate, teammates, notices, and Hardcore in settings.
+
 #### Daily Quests
 
 Three demanding quests a day that count in every stage. Rewards include perfect-roll uniques, keys and gold.
@@ -170,6 +173,31 @@ Three demanding quests a day that count in every stage. Rewards include perfect-
 - Finishing all three adds one of each key and a Token of Absolution. Every 7 days in a row adds two high-level uniques with perfect rolls.
 - Gold is added at once. Items drop at your feet during battle, so pick them up. If a quest finishes in camp, they drop in your next battle.
 - All rewards are items from the base game and keep working without the mod. Quests change with your computer's date and pay only once.
+
+#### Boss Rush
+
+Ten bosses at once, wave after wave, each stronger than the last.
+
+- Enter from the "Mod" entry at the camp waypoint. There are no regular monsters.
+- Each wave sends in 10 bosses at once, drawn at random from 14, including the Countess, the five act bosses and the uber bosses. Every run is different.
+- Defeat them all, rest 5 seconds, then face the next, stronger wave. The default is 5 waves; set it to 0 to fight until you die.
+- Every wave pays gold, more each time. Clearing the last one also drops a high-level unique item with perfect rolls.
+- You have 10 seconds to loot after the last wave, then you return to camp.
+- Too hard or too easy? Change the bosses per wave, boss life and wave growth in the settings.
+- Auto battle has its own "Boss Rush (mod)" option that fights the nearest boss while keeping its distance, then restocks and starts again.
+- Experience, levels, items and gold are saved, and the same save works without the mod. Campaign and Terror progress never change. Hardcore is off by default.
+
+#### Endless Mode
+
+One battlefield, endless waves that keep getting stronger. See how long you last.
+
+- Enter from the "Mod" entry at the camp waypoint. You fight on a single battlefield with no act change and no victory screen.
+- A new wave starts every 60 seconds. Monster life, damage and numbers keep rising.
+- A boss appears every 5 waves along with a gold reward that grows with the wave.
+- The run is scored when you die or leave: best wave, time survived and kills.
+- Auto battle has its own "Endless Mode (mod)" option that kites and focuses bosses. You can set a wave to return at, or return when potions run out.
+- Experience, levels, items and gold you earn are saved, even if you leave early or die. Turn the mod off and keep playing the same save.
+- Death is permanent for hardcore characters, so hardcore is off by default. You can allow it in the settings.
 
 ### Make your own
 
