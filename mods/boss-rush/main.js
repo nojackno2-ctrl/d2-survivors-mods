@@ -274,12 +274,19 @@ function installGameHooks(api) {
   return true;
 }
 
-function finalizeChamber(g, api, mine, world, worldId, backup) {
+function finalizeChamber(g, api, mine, world, worldId, backup, tries = 0) {
   if (!state || state !== mine || !mine.active || mine.worldId !== worldId || g.world !== world || g.camp) return false;
   const floor = floorNameOf(g, CHAMBER_AREA);
   if (floor !== CHAMBER_AREA.floor) {
     mine.chamberFailed = true;
     api.log.warn(tr(api, "世界之石大殿地面素材載入失敗，維持原本的地圖", "世界之石大殿地面素材载入失败，维持原本的地图", "Worldstone Chamber floor failed to load; keeping the original map"));
+    return false;
+  }
+  // 地面和佈景的圖是另外載入的，剛從別的地圖進來或電腦忙的時候會晚一點才換上；最多等 6 秒，不要馬上當成失敗
+  const floorLate = "shown" in g.ground && g.ground.floors && g.ground.shown !== CHAMBER_AREA.floor, sceneryLate = "set" in g.scenery && g.scenery.assets && g.scenery.set === null;
+  if ((floorLate || sceneryLate) && tries < 60 && typeof setTimeout === "function") {
+    mine.chamberLoading = true;
+    setTimeout(() => { if (!finalizeChamber(g, api, mine, world, worldId, backup, tries + 1) && tries + 1 >= 60) mine.chamberLoading = false; }, 100)?.unref?.();
     return false;
   }
   // 檢查非 lockstep 模式下地面是否真的載入成功

@@ -9,8 +9,8 @@
   "names": { "zh-TW": "限時搶金", "en": "Gold Rush" },
   "descriptions": { "zh-TW": "三分鐘內擊殺越多，金幣越多。", "en": "The more you kill in three minutes, the more gold you get." },
   "guide": {
-    "zh-TW": ["從營地傳送點的「Mod」進入。", "時間內每擊殺一隻怪物得到金幣，時間到自動回營地。"],
-    "en": ["Enter from \"Mod\" at the camp waypoint.", "Every kill pays gold until the time runs out, then you return to camp."]
+    "zh-TW": ["從營地傳送點的「第五章・Mod 關卡」進入。", "時間內每擊殺一隻怪物得到金幣，時間到自動回營地。"],
+    "en": ["Enter from \"Act V · Mod Stages\" at the camp waypoint.", "Every kill pays gold until the time runs out, then you return to camp."]
   },
   "game": { "minBuild": "20261224.1" },
   "declares": { "writes": [], "hooks": ["runMode"], "events": [] },

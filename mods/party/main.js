@@ -1,8 +1,9 @@
 // 隊伍（功能型 mod）：把存檔裡的其他職業變成隊友。隊友的技能、裝備效果、傭兵由 actors.js 交給遊戲原本的程式執行。
 // @include actors.js
 // @include panel.js
+// @include automap.js
 
-let crew = null; // 隊友引擎
+let crew = null, automap = null; // 隊友引擎與自動地圖標記
 const CLASSES = {
   amazon: { "zh-TW": "亞馬遜", "zh-CN": "亚马逊", en: "Amazon" },
   sorceress: { "zh-TW": "魔法使", "zh-CN": "法师", en: "Sorceress" },
@@ -72,6 +73,46 @@ let state = null;
 const lang = (api) => (api.lang === "zh-TW" || api.lang === "zh-CN" ? api.lang : "en");
 const tr = (api, tw, cn, en) => ({ "zh-TW": tw, "zh-CN": cn, en })[lang(api)];
 const className = (api, cls) => CLASSES[cls]?.[lang(api)] || cls;
+const cloneName = (api, cls) => className(api, cls) + tr(api, "（分身）", "（分身）", " (Clone)");
+
+function automapItems(api, g) {
+  if (!g) return [];
+  const items = [];
+  if (g.camp) {
+    for (const h of g.camp.heroes || []) {
+      if (!h || h.view?.destroyed || !Number.isFinite(h.x) || !Number.isFinite(h.y)) continue;
+      items.push({ id: h.cls, kind: "camp-hero", name: className(api, h.cls), x: h.x, y: h.y });
+    }
+    for (const m of crew?.camp?.()?.mercs || []) {
+      if (!m || m.bad || !Number.isFinite(m.x) || !Number.isFinite(m.y)) continue;
+      items.push({ id: "merc:" + m.cls, kind: "merc", name: "", x: m.x, y: m.y });
+    }
+    return items;
+  }
+  const w = g.world;
+  if (!w) return items;
+  for (const m of crew?.automapMembers?.() || []) {
+    items.push({
+      id: m.id,
+      kind: m.down ? "teammate-down" : "teammate",
+      name: m.self ? cloneName(api, m.cls) : (m.name || className(api, m.cls)),
+      x: m.x,
+      y: m.y,
+    });
+    if (m.merc && Number.isFinite(m.merc.x) && Number.isFinite(m.merc.y)) {
+      items.push({ id: "merc:" + m.id, kind: "merc", name: "", x: m.merc.x, y: m.merc.y });
+    }
+  }
+  const ownMerc = w.merc;
+  if (ownMerc?.standing) {
+    const mx = ownMerc.player?.x ?? ownMerc.x;
+    const my = ownMerc.player?.y ?? ownMerc.y;
+    if (Number.isFinite(mx) && Number.isFinite(my)) {
+      items.push({ id: "merc:player", kind: "merc", name: "", x: mx, y: my });
+    }
+  }
+  return items;
+}
 
 // ── 說話 ──
 const GAP = { off: Infinity, normal: 9000, lots: 4000 }; // 兩句話之間至少隔多久（毫秒）
@@ -357,14 +398,20 @@ async function gather(api) {
 export default {
   onLoad(api) {
     state = null; crew = actorsLib.createActors(api.game, (level, msg) => (api.log[level] || api.log.error)(msg));
+    automap = typeof partyAutomapLib === "object" ? partyAutomapLib.createOverlay(api.game, {
+      isEnabled: () => api.settings.get("automapParty") !== false,
+      getItems: (g) => automapItems(api, g),
+    }) : null;
+    automap?.ensureHook();
     hookButton(api);
-    api.onCleanup(() => { screen?.close(); screen = null; release(); unhookButton(); crew.dismiss(); crew.leadMerc(false); crew.campFaces(null); crew.stopCamp(); api.ui.setBannerLeft(0); api.ui.setBanner([]); });
+    api.onCleanup(() => { automap?.destroy(); automap = null; screen?.close(); screen = null; release(); unhookButton(); crew.dismiss(); crew.leadMerc(false); crew.campFaces(null); crew.stopCamp(); api.ui.setBannerLeft(0); api.ui.setBanner([]); });
   },
   onCamp(_ctx, api) {
     hookButton(api);
     campReady = !api.settings.get("campWalk") || crew.startCamp();
     talk.reply = null; talk.idleAt = Date.now() + 4000;
     showInvited(api, true);
+    automap?.refresh(true);
   },
   onWorldStart(ctx, api) {
     if (!ctx.inRun) return;
@@ -373,23 +420,26 @@ export default {
     crew.leadMerc(api.settings.get("freeMercs") !== false); // 自己的傭兵：沒帶隊友也一樣獨立行動
     toughen(api, 0); // 上一場可能有隊友、這一場沒有：直接重刷不經過營地，一定要先還原
     state = { worldId: ctx.worldId, pick: readPick(api), levels: {}, seen: {}, note: "", last: null };
+    automap?.refresh(true);
     return gather(api);
   },
   onTick(_dt, ctx, api) {
     if (!state) return;
     // 換幕、開角色畫面、巴爾之後接續下一難度都還是同一局：保留怪物倍率與隊伍狀態
     if (!ctx.inRun && ctx.worldId === state.worldId && ["travel", "character", "town", "loading", "dead"].includes(ctx.state)) return;
-    if (!ctx.inRun) { toughen(api, 0); render(api); state = null; talk.reply = null; return; }
+    if (!ctx.inRun) { toughen(api, 0); render(api); automap?.clear(); state = null; talk.reply = null; return; }
     toughen(api, crew.status()?.members.length || 0);
     render(api);
+    automap?.refresh(false);
     if (state.last) fightTalk(ctx, api);
   },
-  diagnostics: () => { const camp = crew?.status() ? null : crew?.camp?.(); return crew?.report() || (camp ? { camp } : null); },
-  onCampEnd() { crew.stopCamp(); crew.campFaces(null); api.ui.setBannerLeft(0); },
+  diagnostics: () => { const camp = crew?.status() ? null : crew?.camp?.(); const base = crew?.report() || (camp ? { camp } : null); const am = automap?.report?.(); return base ? (am ? { ...base, automap: am } : base) : (am?.active ? { automap: am } : null); },
+  onCampEnd() { automap?.clear(); crew.stopCamp(); crew.campFaces(null); api.ui.setBannerLeft(0); },
   onCampTick(ctx, api) {
     if (!campReady) campReady = crew.startCamp(); // 其他角色的外觀還沒載入完時再試
     showInvited(api);
+    automap?.refresh(false);
     campTalk(ctx, api);
   },
-  onUnload(api) { api.run.setEnemyScale(null); api.run.setSpawnScale(null); toughen.mates = undefined; state = null; },
+  onUnload(api) { automap?.destroy(); automap = null; api.run.setEnemyScale(null); api.run.setSpawnScale(null); toughen.mates = undefined; state = null; },
 };

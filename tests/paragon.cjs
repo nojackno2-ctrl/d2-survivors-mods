@@ -58,7 +58,7 @@ for (const stat of ["crushingBlow", "deadlyStrike", "attackRating", "attackSpeed
 
 // 3. manifest 與四國說明
 const manifest = JSON.parse(fs.readFileSync(path.join(base, "mod.json"), "utf8"));
-assert.equal(manifest.version, "1.1.0");
+assert.equal(manifest.version, "1.2.0");
 assert.ok(manifest.game.testedBuilds.includes(manifest.game.maxBuild), "沒寫 testedBuilds 會被工具包標成未測試");
 assert.deepEqual(require("D:/D2倖存者/helper/mods.js").validateManifest(manifest, "20261224.1"), { ok: true, errors: [] });
 for (const lang of ["zh-TW", "en", "ja", "ko"]) {
@@ -74,17 +74,19 @@ assert.ok(!manifest.guide["zh-TW"].join("").includes("尚未實作"));
 assert.equal(core.need(0), 3e7);
 assert.equal(core.need(100), 3e7 * (11 + (100 / 150) ** 3));
 for (let level = 1; level <= 1000; level++) {
-  const before = core.points(level - 1), after = core.points(level);
-  const index = level <= 400 && level % 2 === 0 ? (level / 2 - 1) % 4 : level > 400 && level % 10 === 0 ? 0 : -1;
-  after.forEach((n, i) => assert.equal(n - before[i], i === index ? 1 : 0, `等級 ${level} 類別 ${i}`));
+  const gained = core.points(level) - core.points(level - 1);
+  assert.equal(gained, level <= 400 ? Number(level % 2 === 0) : Number(level % 10 === 0), `等級 ${level}`);
 }
-assert.deepEqual(core.points(400), [50, 50, 50, 50]);
-assert.deepEqual(core.points(410), [51, 50, 50, 50]);
-// 每個類別的上限總和都要 >= 50，不留下分不出去的點
-for (let i = 0; i < 4; i++) assert.ok(core.rows[i].reduce((a, r) => a + r.cap, 0) >= 50, `類別 ${i} 上限總和不足 50`);
-assert.deepEqual(core.rows[1].map(r => r.cap), [20, 10, 10, 10]);
-assert.deepEqual(core.rows[2].map(r => r.cap), [10, 20, 5, 15]);
-assert.deepEqual(core.rows[3].map(r => r.cap), [15, 15, 10, 10]);
+assert.equal(core.points(400), 200); assert.equal(core.points(410), 201);
+// 分類沒有上限（點數共用），單項有各自的上限
+assert.deepEqual(core.rows.map(g => g.map(r => r.cap)), [[Infinity, Infinity, 10, Infinity], [Infinity, Infinity, Infinity, Infinity], [10, 20, 5, 15], [Infinity, 15, 10, 10]]);
+{
+  const build = (level, b) => core.clean({ v: 2, sc: { level, xp: 0, build: b } }).sc.build;
+  const free = build(100, { core: [0, 0, 0, 0], off: [50, 0, 0, 0], def: [0, 0, 0, 0], uti: [0, 0, 0, 0], nodes: [] });
+  assert.deepEqual(free.off, [50, 0, 0, 0], "100 級的 50 點可以全部投同一個攻擊項目");
+  assert.deepEqual(build(99, free), core.blank(), "超過總點數要重置");
+  assert.equal(build(1000, { core: [0, 0, 99, 0], def: [0, 0, 99, 0], nodes: [{ id: "immortal", rank: 20 }] }).def[2], 5, "其他單項仍有上限");
+}
 
 let state = core.clean({ v: 1, sc: { level: 100, xp: 123, builds: { amazon: { core: [10, 0, 0, 0] } } }, hc: { level: 50, xp: 7 } });
 assert.equal(state.v, 2); assert.equal(state.sc.level, 100); assert.equal(state.sc.xp, 123); assert.deepEqual(state.sc.build, core.blank()); assert.equal(state.hc.xp, 7);
@@ -301,11 +303,11 @@ async function integration() {
   assert.equal(activeIn()?.dataset?.paragonFocus, "plus:0:0");
   find("plus:0:0").click(); assert.ok(p.strength > firstStrength);
   find("minus:0:0").click(); assert.ok(Math.abs(p.strength - firstStrength) < 1e-10);
-  // 武器傷害上限 20
-  find("plus:1:0").click({ shiftKey: true }); assert.equal(bucket.sc.build.off[0], 20);
-  assert.equal(find("plus:1:0").disabled, true);
-  find("minus:1:0").click({ shiftKey: true }); assert.equal(bucket.sc.build.off[0], 10);
-  find("plus:1:0").click({ ctrlKey: true }); assert.equal(bucket.sc.build.off[0], 20);
+  // 攻擊類沒有上限；物理減傷單項上限 5
+  find("plus:2:2").click({ ctrlKey: true }); assert.equal(bucket.sc.build.def[2], 5); assert.equal(find("plus:2:2").disabled, true);
+  find("plus:1:0").click({ ctrlKey: true }); assert.ok(bucket.sc.build.off[0] > 20); assert.equal(core.spent(bucket.sc.build), core.points(bucket.sc.level)); assert.equal(find("plus:1:0").disabled, true);
+  find("minus:1:0").click({ ctrlKey: true }); assert.equal(bucket.sc.build.off[0], 0);
+  find("plus:1:0").click({ shiftKey: true }); assert.equal(bucket.sc.build.off[0], 10);
   // 突破抗性現在可以加點
   find("plus:0:3").click({ shiftKey: true }); assert.equal(bucket.sc.build.core[3], 10);
   assert.ok(shadowText().includes("-1%"));
@@ -329,16 +331,15 @@ async function integration() {
   find("slot:4").click(); find("pick:power").click(); assert.equal(bucket.sc.build.nodes[4].id, "power"); assert.equal(bucket.sc.build.nodes[4].rank, 1);
   find("slot:4").click(); find("pick:none").click(); assert.equal(bucket.sc.build.nodes.length, 4);
 
-  // 自動分配：上限剛好用完 [20,10,10,10] / [10,20,5,15] / [15,15,10,10]，核心共 90
+  // 自動分配：共用點數全部用完、單項不超過上限
   find("average").click();
-  assert.deepEqual(bucket.sc.build.off, [20, 10, 10, 10]);
-  assert.deepEqual(bucket.sc.build.def, [10, 20, 5, 15]);
-  assert.deepEqual(bucket.sc.build.uti, [15, 15, 10, 10]);
-  assert.equal(bucket.sc.build.core.reduce((a, b) => a + b, 0), 90);
-  assert.equal(bucket.sc.build.nodes.reduce((a, n) => a + n.rank, 0), 16);
+  assert.equal(core.spent(bucket.sc.build), core.points(bucket.sc.level));
+  core.groups.forEach((group, k) => bucket.sc.build[group].forEach((v, n) => assert.ok(v <= core.rows[k][n].cap, `${group}[${n}] 超過上限`)));
+  assert.equal(bucket.sc.build.nodes.reduce((a, n) => a + n.rank, 0), Math.floor(bucket.sc.level / 50));
+  assert.ok(!/剩 [0-9]+ 點/.test(shadowText()), "不顯示各類剩餘點數文字");
 
   // 重置按兩次
-  find("reset").click(); assert.equal(bucket.sc.build.core.reduce((a, b) => a + b, 0), 90);
+  find("reset").click(); assert.equal(core.spent(bucket.sc.build), core.points(bucket.sc.level));
   find("reset").click(); assert.deepEqual(bucket.sc.build.core, [0, 0, 0, 0]); assert.equal(bucket.sc.build.nodes.length, 0);
   assert.equal(mod.diagnostics().floor.hooked, 0);
 
@@ -647,6 +648,8 @@ async function integration() {
   const swC = doc.dispatch("keydown", { code: "KeyC" });
   assert.equal(swC.prevented, true, "背包開著時按 C 應攔截並切回巔峰");
   assert.ok(!cp.classList.contains("hidden"), "切回巔峰後應顯示");
+  assert.equal(cp.querySelector('[data-paragon-focus="char:toBag"]'), null, "面板不放背包切換鈕");
+  assert.equal(invEl.children.find(c => c.dataset?.paragonFocus === "char:toParagon"), undefined, "背包不放巔峰切換鈕");
   // 拿著物品（body.holding）自動隱藏露出背包
   doc.body.classList.add("holding");
   assert.ok(cp.classList.contains("hidden") || true); // MutationObserver 在模擬環境無作用，手動 sync 由下次切換/開啟觸發

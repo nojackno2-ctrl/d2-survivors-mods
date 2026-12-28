@@ -2,7 +2,7 @@
   "schema": 1,
   "specVersion": "0.2.0",
   "id": "community.paragon",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "authors": ["Community"],
   "stage": "script",
   "kind": "feature",
@@ -14,10 +14,10 @@
     "zh-TW": [
       "怎麼獲得：角色滿 99 級後打怪開始累積巔峰經驗（召喚物、可破壞物與訓練模式不計算，恐怖層經驗較多）；下方經驗條會改為藍色顯示巔峰進度，移上去可看詳情。",
       "每級自動：每升 1 級自動 +1% 魔法尋寶、+1% 金幣尋獲，無上限且不需配點。",
-      "四大類：每 2 級依核心、攻擊、防禦、通用輪流給 1 點到 400 級（各 50 點）；之後每 10 級給核心 1 點。無遞減。",
+      "四大類：核心、攻擊、防禦、通用共用同一份點數，想投哪一類都可以。400 級以前每 2 級得 1 點，之後每 10 級得 1 點。主屬性、體力、突破抗性、法力與攻擊類四項沒有上限，其他單項有各自的上限。",
       "突破抗性：每點讓怪物抗性下限降低 0.1%（從 -100% 往下延伸），需先把抗性壓到 -100% 以下才有用。",
       "傳奇節點：50／150／300／500／800 級各開啟 1 格，每 50 級得 1 階（每格最多 5 階）。依攻擊／防禦／通用／特殊上色；專家模式不提供不滅。",
-      "操作方式：按角色鍵（預設 C）會在右側顯示原版風格巔峰面板，按 I 切回背包、再按一次關閉；營地亦可展開大畫面。按住加減連續調整，Shift 10 點，Ctrl 加滿，重置按兩次。",
+      "操作方式：角色鍵（預設 C）開角色與巔峰面板，背包鍵（預設 I）開背包，再按一次關閉；營地可展開大畫面。按住加減連續調整，Shift 10 點，Ctrl 加滿，重置按兩次。",
       "共用與隊友：同模式所有角色共用等級與配點，普通與專家分開（專家預設關閉）。滿 99 級隊友也會套用，主屬性依各角色配點自動決定。",
       "停用之後：加成只在 mod 開啟時有效；關閉後等級與配點會保留，原版存檔不變可接著玩。靠巔峰打下的恐怖層紀錄會保留，停用後可能打不動同一層。",
       "尋寶和金幣加成與層數加成相加，層數越高效果越不明顯。可在設定調整經驗倍率、隊友套用、升級通知與專家模式開關。"
@@ -25,10 +25,10 @@
     "en": [
       "How to earn: After 99, defeat monsters for Paragon XP (no summons, breakables, or training; Terror yields more). The XP bar turns blue to show Paragon progress; hover for level and percent.",
       "Auto per level: Each Paragon level automatically grants +1% Magic Find and +1% Gold Find with no cap.",
-      "Core groups: Gain 1 point every 2 levels rotating Core, Attack, Defense, Utility up to level 400 (50 each), then +1 Core every 10 levels. No diminishing returns.",
+      "Core groups: All four share one point pool: 1 point every 2 levels up to 400, then 1 every 10. Primary attribute, Vitality, Resist floor, Mana and all Attack stats are uncapped; others have caps.",
       "Resist floor: Each point lowers monsters' resistance floor by 0.1% below -100%. Lower their resistance to the cap first for it to help.",
       "Legendary nodes: Slots unlock at 50, 150, 300, 500, and 800. Gain 1 rank every 50 levels (max 5 per slot). Color-coded by type; Immortal is disabled in Hardcore.",
-      "Controls: Character key (default C) shows the D2-style Paragon panel on the right; press I for bag, again to close, or Expand in camp. Hold +/− to repeat, Shift ±10, Ctrl max, Reset twice.",
+      "Controls: Character key (default C) opens stats and Paragon; Inventory key (default I) opens the bag. Expand in camp. Hold +/− to repeat, Shift ±10, Ctrl max, Reset twice.",
       "Shared build: All characters in a mode share level and build. Normal and Hardcore are separate. Level 99 teammates benefit; primary attribute follows each hero.",
       "When disabled: Bonuses apply only while enabled. Progress remains and vanilla saves stay playable. Terror records remain, though the same tier may be harder.",
       "Magic and gold find add to tier bonuses, so higher tiers see smaller relative gains. Adjust XP rate, teammates, notices, and Hardcore in settings."
@@ -36,10 +36,10 @@
     "ja": [
       "獲得方法：レベル 99 到達後にモンスターを倒すとパラゴン経験値がたまります（召喚物・破壊物・訓練は対象外、恐怖階層ほど増加）。下の経験値バーは青色のパラゴン進度に変わります。",
       "自動強化：1 レベルごとに魔法発見 +1%、ゴールド発見 +1% が自動で付きます（上限なし）。",
-      "四大項目：400 レベルまで 2 レベルごとに基本・攻撃・防御・補助へ順番に 1 点（各 50 点）。400 以降は 10 レベルごとに基本へ 1 点。減衰なし。",
+      "四大項目：ポイントは四項目共通で、どこにでも振れます。400 レベルまで 2 レベルごと、以降は 10 レベルごとに 1 点。主能力・生命力・耐性突破・マナ・攻撃の 4 項目は上限なし、他は個別の上限あり。",
       "耐性突破：1 点ごとに敵の耐性下限が 0.1% 下がります（-100% 未満）。先に耐性を下限まで下げておく必要があります。",
       "伝説ノード：50／150／300／500／800 で枠解放、50 レベルごとに 1 段階（各枠最大 5）。種別ごとに色分けされ、不滅はハードコアでは無効です。",
-      "操作方法：キャラキー（既定 C）で右側に原作風パラゴン画面、I で装備へ切替、再押しで閉じます。町では拡大表示も可。長押し連続、Shift で 10、Ctrl で最大、リセットは 2 回。",
+      "操作方法：キャラキー（既定 C）で能力とパラゴン画面、持ち物キー（既定 I）で装備画面、再押しで閉じます。町では拡大表示も可。長押し連続、Shift で 10、Ctrl で最大、リセットは 2 回。",
       "共有と仲間：同じモードの全キャラでレベルと割り振りを共有。通常とハードコアは別。99 レベルの仲間にも適用され、主能力は各キャラに自動で従います。",
       "無効にした後：ボーナスは有効中のみ適用されます。レベルと割り振りは残り、通常のセーブで続けられます。恐怖階層の記録は残ります。",
       "魔法・ゴールド発見は階層ボーナスに加算されます。設定で経験値倍率・仲間適用・通知・ハードコアを変更できます。"
@@ -47,10 +47,10 @@
     "ko": [
       "획득 방법: 99레벨 이후 몬스터를 처치하면 정복자 경험치를 얻습니다(소환물·파괴물·훈련 제외, 공포 단계가 높을수록 증가). 하단 경험치 바가 파란색 정복자 진행도로 바뀝니다.",
       "자동 보너스: 정복자 레벨당 마법 발견 +1%, 금화 발견 +1%가 자동으로 적용됩니다(상한 없음).",
-      "네 범주: 400레벨까지 2레벨마다 핵심·공격·방어·보조 순으로 1포인트(각 50). 이후 10레벨마다 핵심 1포인트. 효과 감소 없음.",
+      "네 범주: 네 범주가 포인트를 함께 쓰며 어디든 투자할 수 있습니다. 400레벨까지 2레벨마다, 이후 10레벨마다 1포인트. 주 능력치·활력·저항 돌파·마나·공격 4항목은 상한이 없고 나머지는 능력별 상한이 있습니다.",
       "저항 돌파: 포인트당 몬스터 저항 하한을 -100% 아래로 0.1% 낮춥니다. 먼저 저항을 하한까지 낮춰야 효과가 있습니다.",
       "전설 노드: 50/150/300/500/800레벨에 칸 해금, 50레벨마다 1단계(칸당 최대 5). 유형별 색상 구분, 불멸은 하드코어에서 제외됩니다.",
-      "조작법: 캐릭터 키(기본 C)로 오른쪽에 원작풍 정복자 창, I로 가방 전환, 다시 눌러 닫기, 마을에서 확대 가능. 길게 반복, Shift 10, Ctrl 최대, 초기화 두 번.",
+      "조작법: 캐릭터 키(기본 C)로 능력치와 정복자 창, 가방 키(기본 I)로 가방, 다시 눌러 닫기, 마을에서 확대 가능. 길게 반복, Shift 10, Ctrl 최대, 초기화 두 번.",
       "공유와 동료: 같은 모드의 모든 캐릭터가 레벨과 분배를 공유합니다. 일반과 하드코어는 별도이며, 99레벨 동료에게도 주 능력치가 자동으로 적용됩니다.",
       "비활성화 후: 보너스는 모드가 켜진 동안만 적용됩니다. 레벨과 분배는 유지되며 원본 저장으로 이어할 수 있습니다. 공포 기록은 남습니다.",
       "마법·금화 발견은 단계 보너스에 더해집니다. 설정에서 경험치 배율·동료 적용·알림·하드코어를 바꿀 수 있습니다."

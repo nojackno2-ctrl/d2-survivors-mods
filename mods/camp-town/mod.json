@@ -2,7 +2,7 @@
   "schema": 1,
   "specVersion": "0.2.0",
   "id": "community.camp-town",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "authors": [
     "Community"
   ],
@@ -18,57 +18,62 @@
     "en": "Town Camp"
   },
   "descriptions": {
-    "zh-TW": "把營地換成第 2～5 章城鎮（魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯），並可切換天氣與音樂。",
-    "zh-CN": "把營地換成第 2～5 章城鎮（魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯），並可切換天氣與音樂。",
-    "ja": "拠点を第2〜5章の街（ルト・ゴーレイン、クラストの港、混沌の砦、ハロガス）に切り替え、天候と音楽も変更できます。",
-    "ko": "캠프를 2~5막 마을(루트 골레인, 쿠라스트 부두, 혼돈의 요새, 하로개스)로 바꾸고 날씨와 음악도 함께 전환합니다.",
-    "en": "Switch camp to Act 2-5 towns (Lut Gholein, Kurast Docks, Pandemonium Fortress, Harrogath) with optional weather and music."
+    "zh-TW": "把營地換成第 2～5 章城鎮（魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯），連同各章 NPC 本人外觀、名字、語音、天氣與音樂。",
+    "zh-CN": "把營地換成第 2～5 章城鎮（魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯），連同各章 NPC 本人外觀、名字、語音、天氣與音樂。",
+    "ja": "拠点を第2〜5章の街（ルト・ゴーレイン、クラストの港、混沌の砦、ハロガス）に切り替え、各章の NPC 本人の見た目・名前・音声・天候・音楽も反映します。",
+    "ko": "캠프를 2~5막 마을(루트 골레인, 쿠라스트 부두, 혼돈의 요새, 하로개스)로 바꾸고 각 막 NPC 본인의 외형, 이름, 음성, 날씨와 음악도 함께 전환합니다.",
+    "en": "Switch camp to Act 2-5 towns (Lut Gholein, Kurast Docks, Pandemonium Fortress, Harrogath) with authentic NPC sprites, names, voices, weather, and music."
   },
   "guide": {
     "zh-TW": [
-      "把第一章俠盜營地換成第 2～5 章的城鎮：魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯。",
-      "需要你自己的電腦已安裝《暗黑破壞神 II：獄火重生》，並使用瀏覽器啟動新版工具包。",
-      "第一次使用會在背景準備城鎮素材，約需十幾秒；完成前會維持原本的營地。",
-      "所有功能（商店、鍛造、賭博、傭兵、重置、倉庫、傳送點）都和原本營地相同。",
-      "可在設定選擇要切換的章節，以及是否跟著切換天氣與背景音樂。",
-      "關掉或移除這個 mod 後，就會自動回到原本的第一章營地。",
-      "不會修改或寫入任何遊戲存檔欄位；專家模式一律維持原本營地。"
-    ],
-    "zh-CN": [
-      "把第一章俠盜營地換成第 2～5 章的城鎮：魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯。",
-      "需要你自己的電腦已安裝《暗黑破壞神 II：獄火重生》，並使用瀏覽器啟動新版工具包。",
-      "第一次使用會在背景準備城鎮素材，約需十幾秒；完成前會維持原本的營地。",
-      "所有功能（商店、鍛造、賭博、傭兵、重置、倉庫、傳送點）都和原本營地相同。",
-      "可在設定選擇要切換的章節，以及是否跟著切換天氣與背景音樂。",
-      "關掉或移除這個 mod 後，就會自動回到原本的第一章營地。",
-      "不會修改或寫入任何遊戲存檔欄位；專家模式一律維持原本營地。"
-    ],
-    "ja": [
-      "第1章のローグの野営地を、第2〜5章の街（ルト・ゴーレイン、クラストの港、混沌の砦、ハロガス）に置き換えます。",
-      "自身のPCに『ディアブロ II リザレクテッド』がインストールされており、最新ツールキットをブラウザ版で起動している必要があります。",
-      "初回はバックグラウンドで素材を準備します（十数秒ほど）。完了するまでは元の野営地を表示します。",
-      "商店、鍛造、ギャンブル、傭兵、リセット、倉庫、ウェイポイントなどの機能は元の野営地と同じです。",
-      "設定から街の章、天候、BGM の切り替えを選べます。",
-      "この mod を無効にするか削除すると、自動的に元の第1章の野営地へ戻ります。",
-      "セーブデータは一切変更しません。ハードコアモードでは常に元の野営地を使用します。"
-    ],
-    "ko": [
-      "1막 자매단 야영지를 2~5막 마을(루트 골레인, 쿠라스트 부두, 혼돈의 요새, 하로개스)로 바꿉니다.",
-      "본인 PC에 디아블로 II: 레저렉션이 설치되어 있어야 하며, 최신 툴킷을 브라우저 모드로 실행해야 합니다.",
-      "처음 사용할 때는 백그라운드에서 마을 리소스를 준비하며 약 십여 초가 걸립니다. 완료 전에는 기존 캠프를 유지합니다.",
-      "상점, 제련, 도박, 용병, 초기화, 보관함, 웨이포인트 기능은 기존 캠프와 동일합니다.",
-      "설정에서 변경할 막과 날씨, 배경 음악 연동 여부를 선택할 수 있습니다.",
-      "이 mod를 끄거나 제거하면 자동으로 원래 1막 캠프로 돌아갑니다.",
-      "게임 세이브 필드는 전혀 수정하지 않으며, 하드코어 모드는 항상 원래 캠프를 유지합니다."
+      "把營地換成第 2～5 章的城鎮：魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯；俠盜營地也往外擴大，走到邊緣不會看到黑邊。",
+      "切換城鎮：打開傳送點，每一章的第一格就是該章城鎮；也可以跟瓦瑞夫、馬席夫或泰瑞爾說「前往其他城鎮」。下次進遊戲會記得。",
+      "各章的人都是本人：外觀、官方名字、語音和站的位置都跟原版一樣，城裡還有會走動的村民和動物。走進屋子，屋頂會變透明。",
+      "第四章沒有瓦瑞夫，賈梅拉同時負責重置與賭博；點她會在選單裡提供兩種功能。",
+      "需要你自己安裝的《暗黑破壞神 II：獄火重生》或舊版《暗黑破壞神 II》＋毀滅之王，並用瀏覽器啟動遊戲。找不到時，到工具包控制台的「《暗黑破壞神 II》安裝位置」指定資料夾。",
+      "第一次使用會在背景準備城鎮，約半分鐘；完成前維持原本的營地。素材只留在你的電腦。",
+      "設定可以選城鎮，以及要不要跟著換天氣和音樂。",
+      "關掉或移除這個 mod 就回到原本的營地。不會改動存檔；專家模式一律維持原本營地。"
     ],
     "en": [
-      "Replaces the Act 1 Rogue Encampment with Act 2-5 towns: Lut Gholein, Kurast Docks, Pandemonium Fortress, and Harrogath.",
-      "Requires your own copy of Diablo II: Resurrected installed and the updated toolkit launched in browser mode.",
-      "The first time prepares town assets in the background (around 10-20 seconds); the original camp stays until ready.",
-      "All functions (trade, forge, gamble, mercenaries, reset, stash, waypoint) work the same as the original camp.",
-      "Choose the target town act and whether to switch weather and music in the mod settings.",
-      "Turning off or removing this mod returns you to the original Act 1 camp.",
-      "Never modifies or writes any save fields. Hardcore mode always uses the original camp."
+      "Turns your camp into the Act 2-5 towns: Lut Gholein, the Kurast Docks, the Pandemonium Fortress and Harrogath. The Rogue Encampment is also extended, so you never see a black edge.",
+      "Switch towns at the waypoint: the first entry of each act is its town. You can also ask Warriv, Meshif or Tyrael to travel. Your choice is remembered.",
+      "Every town has its own people with original looks, names, voices and positions, plus villagers and animals walking around. Roofs fade when you step inside.",
+      "Act 4 has no Warriv. Jamella handles both respec and gambling; her menu offers the two services.",
+      "Requires your own Diablo II: Resurrected, or classic Diablo II with Lord of Destruction, and browser launch. If it is not found, set the folder under Diablo II location on the toolkit console.",
+      "The first use prepares the towns in the background, about half a minute. The original camp stays until then, and the files stay on your computer.",
+      "Settings let you pick the town and whether weather and music follow it.",
+      "Turn the mod off to return to the original camp. Your save is never changed, and Hardcore always keeps the original camp."
+    ],
+    "ja": [
+      "野営地を第 2～5 章の街（ルト・ゴーレイン、クラストの港、混沌の砦、ハロガス）に変えます。ローグの野営地も外側へ広がり、端が黒く見えません。",
+      "街の切り替えはウェイポイントで行います。各章の先頭がその章の街です。ワリフ、メシフ、ティリエルに頼むこともでき、選んだ街は次回も維持されます。",
+      "各街の人物は見た目、名前、声、立ち位置がすべて原作どおりで、村人や動物も歩き回ります。建物に入ると屋根が透けます。",
+      "第 4 章にはワリフがいません。ジャメラがリセットとギャンブルの両方を担当します。",
+      "お使いの『ディアブロ II リザレクテッド』または旧『ディアブロ II』＋拡張版と、ブラウザー起動が必要です。見つからないときはツールキットのコンソールでフォルダーを指定してください。",
+      "初回は裏で街を準備します（約 30 秒）。素材はお使いのパソコンにだけ保存されます。",
+      "設定で街、天候、音楽の切り替えを選べます。",
+      "無効にすると元の野営地に戻ります。セーブは変更しません。ハードコアでは常に元の野営地です。"
+    ],
+    "ko": [
+      "야영지를 2~5막 마을(루트 골레인, 쿠라스트 부두, 혼돈의 요새, 하로개스)로 바꿉니다. 자매단 야영지도 바깥으로 넓어져 가장자리가 검게 보이지 않습니다.",
+      "마을은 순간이동진에서 바꿉니다. 각 막의 첫 칸이 그 막의 마을입니다. 와리브, 메시프, 티리엘에게 부탁할 수도 있으며 선택은 저장됩니다.",
+      "각 마을 사람의 모습, 이름, 목소리, 위치가 원작과 같고 주민과 동물도 돌아다닙니다. 건물에 들어가면 지붕이 투명해집니다.",
+      "4막에는 와리브가 없습니다. 자멜라가 초기화와 도박을 모두 맡습니다.",
+      "설치된 《디아블로 II: 레저렉션》 또는 구판 《디아블로 II》+확장팩과 브라우저 실행이 필요합니다. 찾지 못하면 툴킷 콘솔에서 폴더를 지정하세요.",
+      "처음에는 뒤에서 마을을 준비합니다(약 30초). 파일은 내 컴퓨터에만 저장됩니다.",
+      "설정에서 마을, 날씨, 음악 전환을 고를 수 있습니다.",
+      "모드를 끄면 원래 야영지로 돌아갑니다. 저장 파일은 바꾸지 않으며 하드코어는 항상 원래 야영지입니다."
+    ],
+    "zh-CN": [
+      "把營地換成第 2～5 章的城鎮：魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯；俠盜營地也往外擴大，走到邊緣不會看到黑邊。",
+      "切換城鎮：打開傳送點，每一章的第一格就是該章城鎮；也可以跟瓦瑞夫、馬席夫或泰瑞爾說「前往其他城鎮」。下次進遊戲會記得。",
+      "各章的人都是本人：外觀、官方名字、語音和站的位置都跟原版一樣，城裡還有會走動的村民和動物。走進屋子，屋頂會變透明。",
+      "第四章沒有瓦瑞夫，賈梅拉同時負責重置與賭博；點她會在選單裡提供兩種功能。",
+      "需要你自己安裝的《暗黑破壞神 II：獄火重生》或舊版《暗黑破壞神 II》＋毀滅之王，並用瀏覽器啟動遊戲。找不到時，到工具包控制台的「《暗黑破壞神 II》安裝位置」指定資料夾。",
+      "第一次使用會在背景準備城鎮，約半分鐘；完成前維持原本的營地。素材只留在你的電腦。",
+      "設定可以選城鎮，以及要不要跟著換天氣和音樂。",
+      "關掉或移除這個 mod 就回到原本的營地。不會改動存檔；專家模式一律維持原本營地。"
     ]
   },
   "game": {
@@ -103,11 +108,11 @@
         {
           "value": "original",
           "names": {
-            "zh-TW": "原版營地（第一章）",
-            "zh-CN": "原版營地（第一章）",
-            "ja": "元の野営地（第1章）",
-            "ko": "원래 캠프(1막)",
-            "en": "Original camp (Act 1)"
+            "zh-TW": "俠盜營地（第一章）",
+            "zh-CN": "俠盜營地（第一章）",
+            "ja": "ローグの野営地（第1章）",
+            "ko": "자매단 야영지(1막)",
+            "en": "Rogue Encampment (Act 1)"
           }
         },
         {
@@ -184,5 +189,5 @@
       }
     }
   ],
-  "minToolkit": "1.2.21"
+  "minToolkit": "1.2.22"
 }

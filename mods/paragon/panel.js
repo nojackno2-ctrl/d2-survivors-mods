@@ -2,6 +2,8 @@
 // 與右側角色面板共用同一份 model、操作函式與 paragonD2 元件。
 const paragonPanel = (() => {
   const LW = 460, RW = 340, H = 520, W = LW + RW;
+  // 四大類 2×2：每組標題 21、每列 41（名稱格 21＋數值格 20），文字放在扣掉框線（各 3）的內側
+  const GROUP_Y = [98, 288], ROW_TOP = 23, ROW_STEP = 41;
   const LEFT_BOXES = [
     // 標題列 + 等級／藍條／未分配 + 自動尋寶金幣
     { x: 10, y: 8, w: 290, h: 22 },
@@ -9,22 +11,22 @@ const paragonPanel = (() => {
     { x: 10, y: 34, w: 72, h: 36 },
     { x: 88, y: 34, w: 264, h: 36 },
     { x: 358, y: 34, w: 92, h: 36 },
-    { x: 10, y: 75, w: 440, h: 19 },
+    { x: 10, y: 73, w: 440, h: 21 },
     // 底部提示列
-    { x: 10, y: 472, w: 440, h: 36 }
+    { x: 10, y: 480, w: 440, h: 27 }
   ].concat(
     // 四大類（2×2 排列）：每欄標題 + 4 列（數值格 + 點數格）
     [0, 1, 2, 3].flatMap(g => {
       const gx = g % 2 === 0 ? 10 : 234;
-      const gy = g < 2 ? 100 : 284;
-      const list = [{ x: gx, y: gy, w: 216, h: 20 }];
+      const gy = GROUP_Y[g >> 1];
+      const list = [{ x: gx, y: gy, w: 216, h: 21 }];
       for (let i = 0; i < 4; i++) {
-        const ry = gy + 26 + i * 38;
+        const ry = gy + ROW_TOP + i * ROW_STEP;
         list.push(
-          { x: gx, y: ry, w: 22, h: 22 },
-          { x: gx + 25, y: ry + 1, w: 135, h: 17 },
-          { x: gx + 25, y: ry + 20, w: 86, h: 16 },
-          { x: gx + 114, y: ry + 20, w: 44, h: 16 }
+          { x: gx, y: ry, w: 24, h: 24 },
+          { x: gx + 26, y: ry, w: 134, h: 20 },
+          { x: gx + 26, y: ry + 20, w: 85, h: 20 },
+          { x: gx + 114, y: ry + 20, w: 46, h: 20 }
         );
       }
       return list;
@@ -33,7 +35,7 @@ const paragonPanel = (() => {
   const RIGHT_BOXES = [
     { x: 10, y: 8, w: 204, h: 22 },
     { x: 220, y: 8, w: 110, h: 22 },
-    { x: 10, y: 34, w: 320, h: 20 },
+    { x: 10, y: 33, w: 320, h: 22 },
     { type: "close", x: 16, y: 474 }
   ].concat([0, 1, 2, 3, 4].map(i => ({ x: 10, y: 60 + i * 79, w: 320, h: 74 })));
 
@@ -150,8 +152,8 @@ const paragonPanel = (() => {
       const g = game();
 
       // 左塊（四大類 2×2）
-      r.title = el("div", "pgd2-abs pgd2-left", [18, 9, 276, 20], leftPane);
-      r.sub = el("div", "pgd2-abs pgd2-center", [310, 9, 136, 20], leftPane);
+      r.title = el("div", "pgd2-abs pgd2-left", [18, 11, 276, 16], leftPane);
+      r.sub = el("div", "pgd2-abs pgd2-center", [310, 11, 136, 16], leftPane);
       r.lvLbl = el("div", "pgd2-abs pgd2-center", [12, 36, 68, 13], leftPane);
       r.level = el("div", "pgd2-abs pgd2-center", [12, 50, 68, 18], leftPane);
       r.xpText = el("div", "pgd2-abs pgd2-center", [92, 36, 256, 13], leftPane);
@@ -160,23 +162,22 @@ const paragonPanel = (() => {
       leftPane.append(bar.wrap);
       r.leftLbl = el("div", "pgd2-abs pgd2-center", [360, 36, 88, 13], leftPane);
       r.leftN = el("div", "pgd2-abs pgd2-center", [360, 50, 88, 18], leftPane);
-      r.auto = el("div", "pgd2-abs pgd2-center", [14, 76, 432, 17], leftPane);
+      r.auto = el("div", "pgd2-abs pgd2-center", [14, 76, 432, 15], leftPane);
 
       model.columns.forEach((c, gi) => {
         const gx = gi % 2 === 0 ? 10 : 234;
-        const gy = gi < 2 ? 100 : 284;
-        const out = { head: null, left: null, rows: [] };
-        out.head = el("div", "pgd2-abs pgd2-left", [gx + 6, gy + 1, 130, 18], leftPane);
-        out.left = el("div", "pgd2-abs pgd2-right", [gx + 138, gy + 1, 72, 18], leftPane);
+        const gy = GROUP_Y[gi >> 1];
+        const out = { head: null, rows: [] };
+        out.head = el("div", "pgd2-abs pgd2-left", [gx + 6, gy + 3, 200, 15], leftPane);
         c.rows.forEach((row, i) => {
-          const ry = gy + 26 + i * 38;
-          const ico = el("div", "pgd2-ico", [gx + 1, ry + 1, 20, 20], leftPane);
-          const name = el("div", "pgd2-abs pgd2-left", [gx + 29, ry + 1, 128, 17], leftPane);
+          const ry = gy + ROW_TOP + i * ROW_STEP;
+          const ico = el("div", "pgd2-ico", [gx + 2, ry + 2, 20, 20], leftPane);
+          const name = el("div", "pgd2-abs pgd2-left", [gx + 31, ry + 3, 126, 14], leftPane);
           if (row.hint) name.title = row.hint;
-          const value = el("div", "pgd2-abs pgd2-center", [gx + 27, ry + 20, 82, 16], leftPane);
-          const count = el("div", "pgd2-abs pgd2-center", [gx + 116, ry + 20, 40, 16], leftPane);
-          const minus = paragonD2.makeMinusBtn(doc, assets, [gx + 165, ry + 7, 22, 22], `minus:${gi}:${i}`, t.stepHint, n => actions.change(gi, i, -n), () => !!root, view);
-          const plus = paragonD2.makePlusBtn(doc, assets, [gx + 190, ry + 7, 22, 22], `plus:${gi}:${i}`, t.stepHint, n => actions.change(gi, i, n), () => !!root, view);
+          const value = el("div", "pgd2-abs pgd2-center", [gx + 29, ry + 23, 79, 14], leftPane);
+          const count = el("div", "pgd2-abs pgd2-center", [gx + 117, ry + 23, 40, 14], leftPane);
+          const minus = paragonD2.makeMinusBtn(doc, assets, [gx + 166, ry + 8, 24, 24], `minus:${gi}:${i}`, t.stepHint, n => actions.change(gi, i, -n), () => !!root, view);
+          const plus = paragonD2.makePlusBtn(doc, assets, [gx + 192, ry + 8, 24, 24], `plus:${gi}:${i}`, t.stepHint, n => actions.change(gi, i, n), () => !!root, view);
           stops.push(minus.stop, plus.stop);
           leftPane.append(minus.el, plus.el);
           paragonD2.bindHover(name, g, () => {
@@ -190,12 +191,12 @@ const paragonPanel = (() => {
         });
         r.cols.push(out);
       });
-      r.hint = el("div", "pgd2-abs pgd2-center", [16, 474, 428, 32], leftPane);
+      r.hint = el("div", "pgd2-abs pgd2-center", [16, 483, 428, 21], leftPane);
 
       // 右塊（五格傳奇節點 + 底部原版按鈕）
-      r.nodesTitle = el("div", "pgd2-abs pgd2-left", [18, 9, 188, 20], rightPane);
-      r.nodeLeft = el("div", "pgd2-abs pgd2-center", [224, 9, 102, 20], rightPane);
-      r.nodeSub = el("div", "pgd2-abs pgd2-center", [14, 35, 312, 18], rightPane);
+      r.nodesTitle = el("div", "pgd2-abs pgd2-left", [18, 11, 188, 16], rightPane);
+      r.nodeLeft = el("div", "pgd2-abs pgd2-center", [224, 11, 102, 16], rightPane);
+      r.nodeSub = el("div", "pgd2-abs pgd2-center", [14, 36, 312, 16], rightPane);
 
       model.nodes.forEach((_, i) => {
         const row = el("div", "pg-slot-row", [10, 60 + i * 79, 320, 74], rightPane);
@@ -247,8 +248,7 @@ const paragonPanel = (() => {
 
       m.columns.forEach((c, gi) => {
         const o = r.cols[gi];
-        put(o.head, c.name, "font8", "gold", 128);
-        put(o.left, c.leftText, "font8", c.left ? "green" : "grey", 70);
+        put(o.head, c.name, "font8", "gold", 198);
         c.rows.forEach((row, i) => {
           const q = o.rows[i];
           paragonD2.applySkillIcon(q.ico, row.icon, 18);

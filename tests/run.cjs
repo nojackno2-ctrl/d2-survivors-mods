@@ -493,7 +493,7 @@ console.log("✔ 三個 mod 清單、save: shared、無精華設定、allowHardc
 
 // 4f. 頭目連戰：固定世界之石大殿（地面、佈景、燈光、地名、小地圖、音樂、不改 world.act、其他局不受影響、載入失敗退回、停用還原、避開障礙）
 {
-  assert.equal(bossRush.manifest.version, "2.1.0");
+  assert.equal(bossRush.manifest.version, "2.1.1");
   assert.ok(bossRush.manifest.permissions.includes("game"));
   for (const [lang, lines] of Object.entries(bossRush.manifest.guide)) {
     assert.ok(lines.length >= 1 && lines.length <= 12, `guide.${lang} 行數超過上限`);
@@ -755,8 +755,9 @@ const KEY = "d2mods:data:community.daily-quests";
   {
     const vm = require("node:vm"), src = readMod("daily-quests").source.replace("export default", "globalThis.mod ="), data = new Map(), given = [], notes = []; let form = null;
     const ctxNow = { localDate: "2027-02-01", cls: "sorceress", terrorBest: 100, level: 99, goldGain: 5, worldId: 1, inRun: false, state: "camp", kills: 0, goldTotal: 0, elapsedSec: 0, terrorTier: 0, tierDone: false, training: false, playerLife: 1 };
+      const fakeGame = {}; // 沒有對話選單的遊戲：走營地按鈕這條備援
     const api = { get ctx() { return { ...ctxNow }; }, lang: "zh-TW", settings: { get: (k) => (k === "difficulty" ? 100 : false) }, storage: { get: (k) => data.get(k) ?? null, set: (k, v) => data.set(k, JSON.parse(JSON.stringify(v))) }, log: { info() {}, warn() {} }, onCleanup() {}, translate: (k, f) => f,
-      reward: { gold: (n) => { given.push(n); ctxNow.goldTotal += n; return { ok: true, added: n }; }, item: async () => ({ ok: true, name: "x" }), upgradeCost: async () => 40000000 }, ui: { setMenuButton: (_l, f) => { form = f; }, notice() {}, setBanner() {}, openForm: (s) => notes.push(s.note) } };
+      reward: { gold: (n) => { given.push(n); ctxNow.goldTotal += n; return { ok: true, added: n }; }, item: async () => ({ ok: true, name: "x" }), upgradeCost: async () => 40000000 }, game: { raw: () => fakeGame }, ui: { setMenuButton: (_l, f) => { form = f; }, notice() {}, setBanner() {}, openForm: (s) => notes.push(s.note) } };
     const box = vm.createContext({ Math, Date, Promise, JSON, Map, Set, console }); vm.runInContext(src, box); const wait = () => new Promise((r) => setTimeout(r, 5)), mod = box.mod, st = () => data.get("state"), total = () => st().quests.reduce((a, q) => a + q.reward.gold, 0);
     pendingTests.push((async () => {
       mod.onLoad(api); await wait(); assert.equal(total(), 40000000, "還沒有收益紀錄時先給升級費用"); assert.equal(JSON.stringify(st()).includes("codex"), false);
@@ -773,6 +774,37 @@ const KEY = "d2mods:data:community.daily-quests";
   }
   // 舊版資料直接換成新題目
   const old = open(ms, 100, new Map([[KEY, { state: { date: "2026-12-26", quests: [{ id: "kill", target: 100, progress: 100, claimed: true }], streak: 3, totalDone: 5 } }]])); assert.equal(old.disk().format, 2); assert.equal(old.disk().totalDone, 5); old.env.loader.destroy();
+  { // 入口在阿卡拉的對話選單：第一頁才加、只加一次、任務對話中也找得到、停用還原；掛不上才退回營地按鈕
+    const mod = new Function(require(path.join(__dirname, "../tools/bundle.cjs")).bundle(path.join(__dirname, "../mods/daily-quests/main.js")).replace(/export default/, "return"))();
+    const hooks = require(path.join(process.env.D2_TOOLKIT || "D:/D2倖存者", "helper/hooks.js"));
+    const run = (withMenus) => {
+      const menus = [], buttons = [], forms = [], cleanups = [], data = new Map(), g = { camp: {}, state: "camp", hud: { hideNpcMenu() { g.hidden = true; } } };
+      if (withMenus) Object.assign(g, {
+        busy: false,
+        showCampMenu(id, items) { menus.push([id, items]); this.state = "town"; },
+        openAkara(confirm = null, tab = "main") { this.showCampMenu("akara", tab === "main" ? [{ label: "Trade" }, { label: "Reset" }] : [{ label: "Back" }]); },
+        talkInCamp(id) { if (id === "akara") { if (!this.busy) this.openAkara(); } else if (id === "kashya") this.showCampMenu("kashya", [{ label: "Hire" }]); },
+      });
+      const raw = { ...g }, ctx = { state: "camp", inRun: false, level: 99, terrorBest: 100, goldTotal: 0, localDate: "2026-12-28" };
+      const api = { lang: "zh-TW", ctx, translate: (k, d) => d, game: { raw: () => g, wrap: (o, k, f) => hooks.wrapMethod(o, k, f) }, storage: { get: (k) => data.get(k), set: (k, v) => data.set(k, v) }, settings: { get: () => false }, log: { warn() {}, info() {}, error() {} }, onCleanup: (f) => cleanups.push(f), reward: { upgradeCost: async () => null, item: async () => ({ ok: true }), gold: () => ({ ok: true }) }, ui: { setMenuButton: (label) => buttons.push(label), openForm: (spec) => forms.push(spec), notice() {}, setBanner() {} } };
+      mod.onLoad(api); return { g, raw, api, menus, buttons, forms, cleanups };
+    };
+    const t = run(true), daily = (items) => items.filter((x) => x._d2daily);
+    assert.deepEqual(t.buttons, [], "掛得上對話時不放營地按鈕");
+    t.g.talkInCamp("akara"); assert.deepEqual(t.menus.at(-1)[1].map((x) => x.label), ["Trade", "每日任務", "Reset"]); assert.match(t.menus.at(-1)[1][1].note.text, /今天完成 0\/3/);
+    assert.equal(t.menus.length, 1, "選單已開就不可再補開");
+    t.menus.at(-1)[1][1].run(); assert.equal(t.g.hidden, true); assert.equal(t.g.state, "camp"); assert.equal(t.forms.length, 1); assert.equal(t.forms[0].title, "每日任務");
+    t.g.openAkara(null, "earlier"); assert.equal(daily(t.menus.at(-1)[1]).length, 0, "子頁不加"); t.g.state = "camp";
+    t.g.talkInCamp("kashya"); assert.equal(daily(t.menus.at(-1)[1]).length, 0, "其他人不加"); t.g.state = "camp";
+    t.g.busy = true; t.g.talkInCamp("akara"); assert.deepEqual(t.menus.at(-1)[1].map((x) => x.label), ["每日任務"], "阿卡拉交代任務時也要有入口");
+    mod.onCamp(t.api.ctx, t.api); t.g.busy = false; t.g.state = "camp"; t.g.talkInCamp("akara"); assert.equal(daily(t.menus.at(-1)[1]).length, 1, "重進營地不可重複加");
+    t.api.game.raw = () => null; mod.onCamp(t.api.ctx, t.api); assert.deepEqual(t.buttons, [], "專家模式拿不到遊戲物件時，已掛上的選單照用、不多放按鈕"); t.api.game.raw = () => t.g;
+    t.cleanups.forEach((f) => f()); mod.onUnload(t.api);
+    for (const k of ["showCampMenu", "openAkara", "talkInCamp"]) assert.equal(t.g[k], t.raw[k], k + " 停用後要還原");
+    assert.ok(readMod("daily-quests").manifest.permissions.includes("game"), "沒有 game 權限就拿不到對話選單");
+    const f = run(false); assert.deepEqual(f.buttons, ["每日任務"], "掛不上才退回營地按鈕"); f.cleanups.forEach((x) => x()); assert.equal(f.buttons.at(-1), null); mod.onUnload(f.api);
+    console.log("✔ 每日任務在阿卡拉的對話選單裡");
+  }
   console.log("✔ 每日任務（出題、連勝、限時、通知、獎勵、換日與舊資料）通過");
 }
 

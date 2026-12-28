@@ -691,6 +691,75 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     console.log("✔ 專家模式、格式不合、paused 離場、線上拒用通過");
   }
 
+  // 自動地圖標記單元測試（mods/party/automap.js）
+  {
+    const amLib = new Function(fs.readFileSync(path.join(MODS_ROOT, "mods/party/automap.js"), "utf8") + "\nreturn partyAutomapLib;")();
+    const mkEl = (tag) => ({
+      tagName: tag, id: "", style: {}, attrs: {}, children: [], parentNode: null, textContent: "",
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      getAttribute(k) { return this.attrs[k] ?? null; },
+      appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
+      replaceChildren(...ns) { for (const c of this.children) c.parentNode = null; this.children = []; for (const n of ns) this.appendChild(n); },
+      remove() { if (this.parentNode) { this.parentNode.children = this.parentNode.children.filter((x) => x !== this); this.parentNode = null; } },
+      querySelectorAll() { return []; },
+    });
+    const body = mkEl("body");
+    const doc = {
+      body,
+      createElement: (t) => mkEl(t),
+      createElementNS: (_ns, t) => mkEl(t),
+      getElementById: (id) => { const walk = (n) => { for (const c of n.children || []) { if (c.id === id) return c; const h = walk(c); if (h) return h; } return null; }; return walk(body); },
+    };
+    const fakeGame = {
+      camp: null,
+      world: { player: { x: 100, y: 100 } },
+      app: { screen: { width: 800, height: 600 } },
+      automap: {
+        open: true, shown: true, mode: "overlay", scale: 1 / 6, drawScale: 1 / 6,
+        view: { visible: true },
+        map: { position: { x: 400 - 100 / 6, y: 300 - 100 / 6 }, scale: { x: 1 } },
+        render() {},
+      },
+    };
+    const origRender = fakeGame.automap.render;
+    let enabled = true, items = [
+      { id: "sorceress", kind: "teammate", name: "魔法使", x: 160, y: 100 },
+      { id: "paladin", kind: "teammate-down", name: "聖騎士", x: 220, y: 100 },
+      { id: "merc:player", kind: "merc", name: "不該顯示", x: 140, y: 130 },
+      { id: "far", kind: "teammate", name: "遠方", x: 99999, y: 99999 },
+    ];
+    const overlay = amLib.createOverlay(
+      { raw: () => fakeGame, wrap: hooks.wrapMethod, document: doc, now: () => 500 },
+      { isEnabled: () => enabled, getItems: () => items }
+    );
+    assert.equal(overlay.ensureHook(), true);
+    const rep = overlay.refresh(true);
+    assert.equal(rep.active, true);
+    assert.equal(rep.count, 3, "超出地圖範圍的遠方隊友不可畫");
+    const sorc = rep.markers.find((m) => m.id === "sorceress");
+    const pala = rep.markers.find((m) => m.id === "paladin");
+    const merc = rep.markers.find((m) => m.id === "merc:player");
+    assert.equal(sorc.color, "#00ff00");
+    assert.equal(sorc.name, "魔法使");
+    assert.equal(sorc.sx, 410);
+    assert.equal(pala.color, "#ff5555");
+    assert.equal(merc.name, "", "傭兵不可顯示名字");
+    assert.ok(merc.size < sorc.size, "傭兵十字應比隊友小");
+    assert.notEqual(merc.color, sorc.color);
+
+    // 停用開關立即清空隱藏
+    enabled = false;
+    overlay.refresh(true);
+    assert.equal(doc.getElementById("d2-automap-party-layer").style.display, "none");
+    assert.equal(doc.getElementById("d2-automap-party-layer").getAttribute("data-count"), "0");
+
+    // 銷毀：移除 DOM 並還原 automap.render
+    overlay.destroy();
+    assert.equal(doc.getElementById("d2-automap-party-layer"), null);
+    assert.equal(fakeGame.automap.render, origRender);
+    console.log("✔ 隊伍自動地圖標記測試通過");
+  }
+
   finished = true;
   console.log("mod-actors：全部檢查通過");
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -424,6 +424,9 @@ test("真實遊戲檔檢查所有固定寫法都找得到", () => {
     ["musicPair", /function ([\w$]+)\(e\)\{e!==[\w$]+&&\([\w$]+=null\),[\w$]+=e,[\w$]+&&[\w$]+\(\),e===`town`\?([\w$]+)\(`Rogue Encampment`,0\)/.exec(itemArtText), iExp],
     ["sfxRules", /function ([\w$]+)\(e\)\{Object\.assign\(([\w$]+),e\)\}function [\w$]+\(e\)\{return\{\[`\$\{e\}\.hit`\]/.exec(itemArtText), iExp],
     ["playSfx", /function ([\w$]+)\(e,t=\{\}\)\{try\{[\w$]+\(e,t\)\}catch\(t\)\{console\.warn\(`Couldn't play /.exec(itemArtText), iExp],
+    ["mergeSounds", /function ([\w$]+)\(e\)\{[\w$]+\|\|[\w$]+\(\{sounds:\{\},music:\{\},drops:\{\}\}\),[\w$]+&&\(Object\.assign\([\w$]+\.sounds,e\.sounds\)/.exec(itemArtText), iExp],
+    ["preloadSounds", /function ([\w$]+)\(e\)\{if\(![\w$]+\)return;let t=Object\.keys\([\w$]+\.sounds\)\.filter\(e\);for\(let e of t\)for\(let\{file:t\}of [\w$]+\.sounds\[e\]\.variants\)[\w$]+\.add\(t\);[\w$]+\(t\)\}/.exec(itemArtText), iExp],
+    ["audioDiag", /function ([\w$]+)\(\)\{let e=e=>`\$\{Math\.round\(e\*100\)\}%`,t=`sound /.exec(itemArtText), iExp],
   ];
   for (const [name, match, map] of checks) {
     assert.ok(match && match[1], `固定寫法找不到：${name}`);
@@ -559,14 +562,23 @@ test("building → ready 自動換上，manifest／物件圖／NPC／後補正�
 });
 
 test("failed 與 404 維持原營地、通知不洗版、不重複輪詢", async () => {
-  for (const mode of ["404", "failed"]) {
+  for (const mode of ["404", "failed", "not_found", "unsupported"]) {
     const origArt = makeOrigArt();
     const env = makeFakeBundleEnv(origArt);
     env.setIndex(() => mode === "404"
       ? { status: 404, ok: false, json: async () => ({}) }
-      : { status: 200, ok: true, json: async () => ({ state: "failed", reason: "no d2r" }) });
+      : mode === "not_found"
+        ? { status: 200, ok: true, json: async () => ({ state: "failed", code: "not_found", reason: "missing" }) }
+        : mode === "unsupported"
+          ? { status: 200, ok: true, json: async () => ({ state: "failed", code: "unsupported", reason: "bad ver" }) }
+          : { status: 200, ok: true, json: async () => ({ state: "failed", reason: "no d2r" }) });
     env.loader.load([{ manifest: campManifest, source: campSource, settings: { town: "2" } }]);
     await waitFor(() => env.noticeLog.length > 0, 1000);
+    if (mode === "not_found") {
+      assert.match(env.noticeLog[0], /工具包設定.*指定資料夾/);
+    } else if (mode === "unsupported") {
+      assert.match(env.noticeLog[0], /不支援.*MPQ/);
+    }
     const fetchesAfterFirst = env.calls.fetches.length;
     const noticesAfterFirst = env.noticeLog.length;
     env.loader.pump(); env.loader.pump(); env.loader.pump();
@@ -638,6 +650,495 @@ test("不在營地時停用不會呼叫 layCamp", async () => {
   env.game.state = "playing";
   env.loader.unloadAll("test");
   assert.equal(env.calls.layCamp.length, before);
+});
+
+test("v2 逐 NPC 清單：多列折行、官方多語名字、語音註冊與靜音還原、無語音不出聲、第 4 章賈梅拉共用與選單標題", async () => {
+  const origArt = makeOrigArt();
+  const env = makeFakeBundleEnv(origArt);
+  const mergedSounds = {};
+  const preloaded = [];
+  const sfxRulesLog = [];
+  const menuHeadings = [];
+  const sfxRulesState = {};
+
+  const fakeItemArtRich = [
+    `function fn(e){e!==Wt&&(Yt=null),Wt=e,x&&Pn(),e===\`town\`?pn(\`Rogue Encampment\`,0):(!e||e===\`title\`)&&pn(null)}`,
+    `function S(e,t={}){try{on(e,t)}catch(t){console.warn(\`Couldn't play \${e}\`,t)}}`,
+    `function nn(e){Object.assign(bt,e)}function hte(e){return{[\`\${e}.hit\`]:{max:1}}}`,
+    `function ute(e){Ot||Zt({sounds:{},music:{},drops:{}}),Ot&&(Object.assign(Ot.sounds,e.sounds),Object.assign(Ot.music,e.music),x&&Pn())}`,
+    `function en(e){if(!Ot)return;let t=Object.keys(Ot.sounds).filter(e);for(let e of t)for(let{file:t}of Ot.sounds[e].variants)It.add(t);On(t)}`,
+    `function nne(){let e=e=>\`\${Math.round(e*100)}%\`,t=\`sound \${e(1)}\`;return t}`,
+    `export{fn as z_,pn as R_,S as L_,om as om,nn as y_,ute as __,en as N_,nne as x_};`,
+  ].join("\n");
+
+  const origImport = env.loader;
+  void origImport;
+  const reportMod = {
+    Da: async (url) => ({ source: { url } }),
+    Or: env.cainObj,
+    Ar: env.wandererObj,
+    Rr: (m, file) => ({ ...m, file }),
+    zr: (b64) => Uint8Array.from(Buffer.from(b64, "base64")),
+    Zr: () => true,
+  };
+  const itemArtMod = {
+    z_: (name) => env.calls.music.push(name),
+    R_: (area, actIdx) => env.calls.area.push([area, actIdx]),
+    L_: (sfx) => { if (sfxRulesState[sfx]?.max !== 0) env.calls.sfx.push(sfx); },
+    y_: (rules) => { sfxRulesLog.push({ ...rules }); Object.assign(sfxRulesState, rules); },
+    __: (payload) => Object.assign(mergedSounds, payload.sounds),
+    N_: (pred) => { for (const k of Object.keys(mergedSounds)) if (pred(k)) preloaded.push(k); },
+    x_: () => "running at 48000 Hz; music act4 playing",
+    om: async (nu) => ({ tag: "legacy-" + nu.file, frames: [] }),
+  };
+
+  const act4TownJson = {
+    gap: 2,
+    file: "Act4/Fort/Fortress.ds1",
+    width: 10,
+    height: 10,
+    pages: ["d2tk-towns/v2/act4/camp-0.png"],
+    sheets: [{ page: 0, x: 0, y: 0, frameWidth: 80, frameHeight: 40, frames: 1, columns: 1, originX: 40, originY: 20, fps: 0 }],
+    pieces: [{ layer: "floor", x: 0, y: 0, sheet: 0 }],
+    blocked: makeBlockedBase64(10, 10, () => false),
+    objects: [
+      { kind: "waypoint", sheet: { from: "act1" }, x: 400, y: 300 },
+      { kind: "stash", sheet: { from: "act1" }, x: 350, y: 320 },
+      { kind: "bonfire", sheet: { from: "act1" }, x: 380, y: 360 },
+    ],
+    npcs: [],
+  };
+  const act4Index = {
+    version: 2,
+    key: "v2",
+    state: "ready",
+    towns: {
+      "4": {
+        dir: "act4",
+        name: { zh: "群魔堡壘", en: "The Pandemonium Fortress" },
+        width: 10,
+        height: 10,
+        waypoint: { x: 400, y: 300 },
+        stash: { x: 350, y: 320 },
+        bonfire: { x: 380, y: 360 },
+        spots: {
+          charsi: { x: 200, y: 200 },
+          akara: { x: 220, y: 220 },
+          kashya: { x: 240, y: 240 },
+          gheed: { x: 220, y: 220 },
+          cain: { x: 500, y: 500 },
+          wanderer: { x: 600, y: 600 },
+          tree: { x: 700, y: 700 },
+        },
+        npcs: [
+          {
+            id: "charsi", code: "halbu", name: { "zh-TW": "海爾布", en: "Halbu", ja: "ハルブ", ko: "할부" },
+            x: 200, y: 200, background: false,
+            sprite: { NU: { file: "d2tk-towns/v2/act4/npcs/halbu-NU.png", directions: 8, framesPerDirection: 12, frameWidth: 40, frameHeight: 75, originX: 20, originY: 70, fps: 10.15625 } },
+            sounds: null, // 模擬無語音：不可播成恰西的聲音
+          },
+          {
+            id: "akara", code: "jamella", name: { "zh-TW": "賈梅拉", en: "Jamella", ja: "ジャメラ", ko: "자멜라" },
+            x: 220, y: 220, background: false,
+            sprite: { NU: { file: "d2tk-towns/v2/act4/npcs/jamella-NU.png", directions: 8, framesPerDirection: 12, frameWidth: 42, frameHeight: 79, originX: 21, originY: 73, fps: 10.9375 } },
+            sounds: { greeting: "d2tk-towns/v2/act4/voices/jamella-greeting.flac", farewell: "d2tk-towns/v2/act4/voices/jamella-farewell.flac" },
+          },
+          {
+            id: "kashya", code: "tyrael2", name: { "zh-TW": "泰瑞爾", en: "Tyrael", ja: "ティラエル", ko: "티리엘" },
+            x: 240, y: 240, background: false,
+            sprite: { NU: { file: "d2tk-towns/v2/act4/npcs/tyrael2-NU.png", directions: 1, framesPerDirection: 60, columns: 20, frameWidth: 379, frameHeight: 148, originX: 184, originY: 151, fps: 25 } },
+            sounds: { greeting: "d2tk-towns/v2/act4/voices/tyrael2-greeting.flac", farewell: "d2tk-towns/v2/act4/voices/tyrael2-farewell.flac" },
+          },
+          {
+            id: "gheed", code: "jamella", name: { "zh-TW": "賈梅拉", en: "Jamella", ja: "ジャメラ", ko: "자멜라" },
+            x: 220, y: 220, background: false, sharedWith: "akara",
+            sprite: { NU: { file: "d2tk-towns/v2/act4/npcs/jamella-NU.png", directions: 8, framesPerDirection: 12, frameWidth: 42, frameHeight: 79, originX: 21, originY: 73, fps: 10.9375 } },
+            sounds: { greeting: "d2tk-towns/v2/act4/voices/jamella-greeting.flac", farewell: "d2tk-towns/v2/act4/voices/jamella-farewell.flac" },
+          },
+        ],
+      },
+    },
+    failed: {},
+  };
+
+  let lastMenuItems = null;
+  const g = env.game;
+  g.hud.showNpcMenu = (_pos, items, _onClose, heading) => { lastMenuItems = items; menuHeadings.push(heading); return true; };
+  g.hud.hideNpcMenu = () => {};
+  g.charsiMenu = function (id) { itemArtMod.L_(id + ".greeting"); this.showCampMenu(id, [{ label: "Trade", run: () => {} }]); };
+  g.showCampMenu = function (id, items) { return this.hud.showNpcMenu({ x: 0, y: 0 }, items, () => {}); };
+  g.talkInCamp = function (id) {
+    if (id === "akara") { itemArtMod.L_("akara.greeting"); this.showCampMenu("akara", [{ label: "Potions", run: () => {} }]); }
+    else if (id === "kashya") { itemArtMod.L_("kashya.greeting"); this.showCampMenu("kashya", [{ label: "Hire", run: () => {} }]); }
+    else if (id === "charsi") { this.charsiMenu("charsi"); }
+    else if (id === "gheed") { this.openTown({ only: "gamble", keeper: { name: "Gheed", greeting: "gheed.greeting", farewell: "gheed.farewell" } }); }
+  };
+  g.openCampTrade = (only) => g.openTown({ only, keeper: only === "gamble" ? { name: "Gheed", greeting: "gheed.greeting", farewell: "gheed.farewell" } : undefined });
+  g.layCamp = function (art) {
+    const viewNpcs = (art.manifest.npcs || []).map((n) => ({ id: n.id, name: n.name, x: n.x, y: n.y, sprite: { visible: true }, label: { visible: true } }));
+    this.camp = {
+      art, talkTo: null,
+      view: {
+        setTree: () => {}, canWalk: () => true, grid: art.grid,
+        npcs: viewNpcs, npc: (id) => viewNpcs.find((n) => n.id === id) || null,
+      },
+    };
+    this.christmasTree = { x: 0, y: 0 };
+    return true;
+  };
+
+  const fakeGameSrc = [
+    `import{Da as uu,Rr as Od,zr as $m,Zr as hf,Or as pd,Ar as Xl}from"./report-FAKE.js";`,
+    `import{om as ws,z_ as _l,R_ as Xn,L_ as R}from"./itemArt-RICH.js";`,
+    `function oP(){let c=s.map(e=>ws(t.npcs.find(t=>t.id===e).NU));let m={blocked:$m(t.blocked)};return{grid:O()?qu(Od(m,t.file),t.yard?.open):Od(m,t.file)};}`,
+    `class V{canWalk=(e,t)=>hf(this.grid,e,t)}`,
+  ].join("\n");
+  const fakeReportSrc = [
+    `async function kc(e){return await Oc.get(e),$t.load(e)}`,
+    `var n_={id:\`cain2\`,name:\`Deckard Cain\`,x:1520,y:1920},r_={id:\`darkwanderer\`,name:\`Dark Wanderer\`,x:1072,y:2032,facing:{x:1,y:-1},walk:{x:1,y:-1},leave:{x:-2,y:-1}};`,
+    `export{kc as Da,n_ as Or,r_ as Ar,mk as Rr,db as zr,cw as Zr};`,
+  ].join("\n");
+
+  const richRoot = {
+    ...env.root,
+    fetch: async (url) => {
+      const s = String(url);
+      if (s.endsWith("/report-FAKE.js")) return { status: 200, ok: true, text: async () => fakeReportSrc };
+      if (s.endsWith("/itemArt-RICH.js")) return { status: 200, ok: true, text: async () => fakeItemArtRich };
+      if (s.endsWith("/d2tk-towns/index.json")) return { status: 200, ok: true, text: async () => JSON.stringify(act4Index) };
+      if (s.endsWith("/d2tk-towns/v2/act4/town.json")) return { status: 200, ok: true, text: async () => JSON.stringify(act4TownJson) };
+      return { status: 404, ok: false, text: async () => "" };
+    },
+  };
+  const richLoader = modsLib.createModLoader({
+    root: richRoot,
+    getGame: () => g,
+    gameBuild: "20261224.1",
+    gameUrl: "https://example.local/assets/Game-RICH.js",
+    readSource: async () => fakeGameSrc,
+    importModule: async (u) => (u.includes("report") ? reportMod : itemArtMod),
+    manualLoop: true,
+    tickMs: 0,
+  });
+
+  richLoader.load([{ manifest: campManifest, source: campSource, settings: { town: "4", weather: true, music: true } }]);
+  assert.ok(await waitFor(() => g.camp.art !== origArt, 3000));
+  const art = g.camp.art;
+  const m = art.manifest;
+
+  // 第 4 章不放 warriv1；gheed 與 akara 共用賈梅拉但畫面只有一位
+  assert.equal(m.npcs.some((n) => n.id === "warriv1"), false);
+  const gheedNpc = g.camp.view.npc("gheed");
+  const akaraNpc = g.camp.view.npc("akara");
+  assert.ok(gheedNpc, "view.npc('gheed') 不可為 null");
+  assert.equal(gheedNpc.name, "");
+  assert.equal(gheedNpc.barName, "賈梅拉");
+  assert.equal(akaraNpc.name, "賈梅拉");
+  assert.equal(akaraNpc.barName, "賈梅拉");
+  assert.equal(art.npcs.get("gheed"), null);
+  assert.equal(gheedNpc.sprite.visible, false);
+  assert.equal(gheedNpc.label.visible, false);
+
+  // 泰瑞爾 60 幀 20 列折行切割正確
+  const tyAnim = art.npcs.get("kashya");
+  assert.equal(tyAnim.directions, 1);
+  assert.equal(tyAnim.framesPerDirection, 60);
+  assert.equal(tyAnim.frames[0].length, 60);
+  assert.equal(tyAnim.frames[0][20].frame.x, 0);
+  assert.equal(tyAnim.frames[0][20].frame.y, 148);
+  assert.equal(tyAnim.frames[0][59].frame.x, 19 * 379);
+  assert.equal(tyAnim.frames[0][59].frame.y, 2 * 148);
+
+  // 語音註冊與預載
+  assert.ok(preloaded.includes("d2tk.npc.jamella.greeting"));
+  assert.ok(preloaded.includes("d2tk.npc.tyrael2.greeting"));
+  assert.equal(sfxRulesState["charsi.greeting"]?.max, 0);
+  assert.equal(sfxRulesState["akara.greeting"]?.max, 0);
+  assert.equal(sfxRulesState["kashya.greeting"]?.max, 0);
+  assert.equal(sfxRulesState["gheed.greeting"]?.max, 0);
+
+  // 海爾布模擬無語音：不可播恰西語音
+  env.calls.sfx.length = 0;
+  g.talkInCamp("charsi");
+  assert.deepEqual(env.calls.sfx, [], "無語音時不可播成原角色語音");
+
+  // 點賈梅拉：顯示標題「賈梅拉」並加上「賭博」選項，且只播賈梅拉語音
+  env.calls.sfx.length = 0;
+  g.talkInCamp("akara");
+  assert.deepEqual(env.calls.sfx, ["d2tk.npc.jamella.greeting"]);
+  assert.deepEqual(menuHeadings[menuHeadings.length - 1], [{ text: "賈梅拉", color: "gold" }]);
+  assert.ok(lastMenuItems.some((it) => it.label === "賭博"), "賈梅拉選單應含賭博選項");
+
+  // 賭博與重置 openTown 都換上賈梅拉的 keeper 與語音，並確認左面板 tabName 顯示本人名字
+  const origStoreTab = (p, m) => (p === "store" ? (m ? "Buy" : "Charsi") : p);
+  const origGambleTab = (p) => (p === "gamble" ? "Gamble" : p);
+  const origAkaraTab = (p, m) => (p === "akara" && !m ? "Akara" : p);
+  g.hud.d2 = {
+    store: { tabName: origStoreTab },
+    gamble: { tabName: origGambleTab },
+    akara: { tabName: origAkaraTab },
+  };
+  g.openTown({ only: "gamble", keeper: { name: "Gheed", greeting: "gheed.greeting", farewell: "gheed.farewell" } });
+  assert.deepEqual(env.calls.openTown[env.calls.openTown.length - 1].keeper, {
+    name: "賈梅拉",
+    greeting: "d2tk.npc.jamella.greeting",
+    farewell: "d2tk.npc.jamella.farewell",
+  });
+  assert.equal(g.hud.d2.store.tabName("store", true), "海爾布");
+  assert.equal(g.hud.d2.store.tabName("store", false), "海爾布");
+  assert.equal(g.hud.d2.store.tabName("sold", true), "sold");
+  assert.equal(g.hud.d2.gamble.tabName("gamble", false), "賈梅拉 · 賭博");
+  assert.equal(g.hud.d2.akara.tabName("akara", false), "賈梅拉");
+
+  // diagnostics 包含 audioDiag 與 npcs
+  const diag = richLoader.read().mods[0].state;
+  assert.equal(diag.richNpcs, true);
+  assert.equal(diag.audioDiag, "running at 48000 Hz; music act4 playing");
+
+  // 停用後原角色語音規則還原、自訂語音停用、tabName 還原
+  richLoader.unloadAll("test");
+  assert.equal(g.hud.d2.store.tabName, origStoreTab);
+  assert.equal(g.hud.d2.gamble.tabName, origGambleTab);
+  assert.equal(g.hud.d2.akara.tabName, origAkaraTab);
+  assert.equal(sfxRulesState["charsi.greeting"], undefined);
+  assert.equal(sfxRulesState["akara.greeting"], undefined);
+  assert.equal(sfxRulesState["d2tk.npc.jamella.greeting"]?.max, 0);
+});
+
+test("一般村民移除碰撞並支援路徑行走與閒晃；動物與場景物件正確併入", async () => {
+  const origArt = makeOrigArt();
+  const env = makeFakeBundleEnv(origArt);
+  const g = env.game;
+  const origLay = env.origRefs.origLayCamp;
+
+  g.layCamp = function (art, pos, quiet) {
+    origLay.call(this, art, pos, quiet);
+    const npcs = art.manifest.npcs.map((n) => {
+      const obj = {
+        id: n.id, name: n.name, x: n.x, y: n.y, time: 0,
+        sprite: { visible: true, destroyed: false },
+        label: { visible: true },
+        wander(wl, speed, canStand, rnd, obstacle) { obj._wandered = { wl, speed, obstacle, ok: canStand(n.x, n.y) }; },
+        moveTo(x, y) { obj.x = x; obj.y = y; },
+        walkFrame(wl, dx, dy) { obj._walked = { dx, dy, fpd: wl.framesPerDirection }; },
+      };
+      return obj;
+    });
+    const obstacles = npcs.map((n) => ({ x: n.x, y: n.y, room: 1 }));
+    obstacles.push({ x: 999, y: 999, room: 1 }); // 模擬排行榜
+    this.camp.view = {
+      grid: art.grid,
+      obstacles,
+      npcs,
+      npc: (id) => npcs.find((n) => n.id === id) || null,
+      setTree: () => {},
+      canWalk: () => true,
+      update: () => {},
+    };
+  };
+
+  const mkMeta = (file, fpd = 4, vel) => ({
+    file, directions: 8, framesPerDirection: fpd, frameWidth: 32, frameHeight: 48, originX: 16, originY: 44, fps: 10,
+    ...(vel !== undefined ? { velocity: vel } : {}),
+  });
+  const fakeReportSrc = [
+    `async function loadAsset(e){return await cache.get(e),cache.load(e)}`,
+    `const cain={id:\`cain2\`,name:\`Deckard Cain\`,x:1520,y:1920};`,
+    `const wand={id:\`darkwanderer\`,x:1072,y:2032};`,
+    `export{loadAsset as Da,cain as Or,wand as Ar,mkG as Rr,decB as zr,canW as Zr};`,
+  ].join("\n");
+  const fakeItemArtSrc = [
+    `function fn(e){e!==Wt&&(Yt=null),Wt=e,x&&Pn(),e===\`town\`?pn(\`Rogue Encampment\`,0):(!e||e===\`title\`)&&pn(null)}`,
+    `function S(e,t={}){try{on(e,t)}catch(t){console.warn(\`Couldn't play \${e}\`,t)}}`,
+    `function nn(e){Object.assign(bt,e)}function hte(e){return{[\`\${e}.hit\`]:{max:1}}}`,
+    `function ute(e){Ot||Zt({sounds:{},music:{},drops:{}}),Ot&&(Object.assign(Ot.sounds,e.sounds),Object.assign(Ot.music,e.music),x&&Pn())}`,
+    `function en(e){if(!Ot)return;let t=Object.keys(Ot.sounds).filter(e);for(let e of t)for(let{file:t}of Ot.sounds[e].variants)It.add(t);On(t)}`,
+    `function nne(){let e=e=>\`\${Math.round(e*100)}%\`,t=\`sound \${e(1)}\`;return t}`,
+    `export{fn as z_,pn as R_,S as L_,om as om,nn as y_,ute as __,en as N_,nne as x_};`,
+  ].join("\n");
+  const fakeGameSrc = [
+    `import{Da as loadA,Rr as mkG,zr as decB,Zr as canW}from"./report-AMB.js";`,
+    `import{om as npcA,z_ as mf}from"./itemArt-AMB.js";`,
+    `const c={grid:true?wrap(mkG(m,t.file)):null,blocked:decB(t.blocked),canWalk:(e,t)=>canW(this.grid,e,t),x:npcA(t.npcs.find(t=>t.id===e).NU)};`,
+  ].join("\n");
+  const reportMod = {
+    Da: async (url) => ({ source: { url } }),
+    Or: env.cainObj, Ar: env.wandererObj,
+    Rr: (m, file) => ({ ...m, file }),
+    zr: (b64) => Uint8Array.from(Buffer.from(b64, "base64")),
+    Zr: () => true,
+  };
+  const itemArtMod = {
+    z_: () => {}, R_: () => {}, L_: () => {}, om: async () => ({}),
+    y_: () => {}, __: () => {}, N_: () => {}, x_: () => "ok",
+  };
+
+  const act2Entry = {
+    dir: "act2",
+    name: { zh: "魯高因", en: "Lut Gholein" },
+    width: 20, height: 20,
+    waypoint: { x: 100, y: 100 },
+    stash: { x: 140, y: 100 },
+    bonfire: { x: 200, y: 200 },
+    spots: { charsi: { x: 120, y: 120 }, cain: { x: 130, y: 130 }, wanderer: { x: 140, y: 140 }, tree: { x: 300, y: 300 } },
+    npcs: [
+      { id: "charsi", code: "fara", name: { "zh-TW": "法拉", en: "Fara" }, x: 120, y: 120, sprite: { NU: mkMeta("fara-NU.png", 12) }, sounds: null, background: false },
+    ],
+    ambientNpcs: [
+      { id: "amb_act2male_10_10", code: "act2male", x: 100, y: 200, roam: false, path: [{ x: 140, y: 200, action: 1 }, { x: 100, y: 200, action: 1 }], sprite: { NU: mkMeta("m-NU.png"), WL: mkMeta("m-WL.png", 8, 3) } },
+      { id: "amb_act2female_12_12", code: "act2female", x: 150, y: 220, roam: true, sprite: { NU: mkMeta("f-NU.png"), WL: mkMeta("f-WL.png", 8, 2) } },
+    ],
+    animals: [
+      { id: "chicken", x: 210, y: 210, NU: mkMeta("ck-NU.png", 6), WL: mkMeta("ck-WL.png", 6, 3) },
+    ],
+    sceneObjects: [
+      { kind: "torch", class: "Brazier2", x: 200, y: 200, sprite: { file: "bm-nu.png", directions: 1, framesPerDirection: 20, frameWidth: 32, frameHeight: 64, originX: 16, originY: 56, fps: 15.63 } },
+      { kind: "scenery", class: "Fog", x: 260, y: 260, sprite: { file: "ud-nu.png", directions: 1, framesPerDirection: 39, columns: 10, frameWidth: 100, frameHeight: 60, originX: 50, originY: 30, fps: 9.77 } },
+    ],
+  };
+
+  const act2TownJson = {
+    gap: 2, file: "Act2/Town/LutW.ds1", width: 20, height: 20, pages: ["d2tk-towns/v3/act2/camp-0.png"],
+    sheets: [{ page: 0, x: 0, y: 0, frameWidth: 16, frameHeight: 16, frames: 1, columns: 1, originX: 8, originY: 8, fps: 0 }],
+    pieces: [], blocked: Buffer.alloc(Math.ceil((20 * 5 * 20 * 5) / 8)).toString("base64"),
+    objects: [
+      { kind: "waypoint", sheet: { from: "act1" }, x: 100, y: 100 },
+      { kind: "stash", sheet: { from: "act1" }, x: 140, y: 100 },
+      { kind: "bonfire", sheet: { from: "act1" }, x: 200, y: 200 },
+    ],
+    npcs: [], animals: [],
+  };
+
+  const ambRoot = {
+    ...env.root,
+    fetch: async (url) => {
+      const s = String(url);
+      if (s.endsWith("/report-AMB.js")) return { status: 200, ok: true, text: async () => fakeReportSrc };
+      if (s.endsWith("/itemArt-AMB.js")) return { status: 200, ok: true, text: async () => fakeItemArtSrc };
+      if (s.endsWith("/d2tk-towns/index.json")) return { status: 200, ok: true, text: async () => JSON.stringify({ version: 3, key: "v3", state: "ready", towns: { "2": act2Entry }, failed: {} }) };
+      if (s.endsWith("/d2tk-towns/v3/act2/town.json")) return { status: 200, ok: true, text: async () => JSON.stringify(act2TownJson) };
+      return { status: 404, ok: false, text: async () => "" };
+    },
+  };
+  const ambLoader = modsLib.createModLoader({
+    root: ambRoot, getGame: () => g, gameBuild: "20261224.1",
+    gameUrl: "https://example.local/assets/Game-AMB.js",
+    readSource: async () => fakeGameSrc,
+    importModule: async (u) => (u.includes("report") ? reportMod : itemArtMod),
+    manualLoop: true, tickMs: 0,
+  });
+
+  ambLoader.load([{ manifest: campManifest, source: campSource, settings: { town: "2", weather: true, music: true } }]);
+  assert.ok(await waitFor(() => g.camp.art !== origArt, 3000));
+
+  const view = g.camp.view;
+  const art = g.camp.art;
+  // 2 名背景村民已從 obstacles 移除，只剩法拉 + 排行榜共 2 筆
+  assert.equal(view.obstacles.length, 2, "背景村民不可佔用 obstacles 阻擋玩家與隊友");
+  // 無名不可互動
+  assert.equal(view.npc("amb_act2male_10_10").name, "");
+  assert.equal(view.npc("amb_act2female_12_12").name, "");
+  // 閒晃村民有呼叫 native wander 且 obstacle=null
+  const roamer = view.npc("amb_act2female_12_12");
+  assert.ok(roamer._wandered && roamer._wandered.obstacle === null);
+  // 路徑村民經過 update 會朝目標移動並播放 WL
+  const walker = view.npc("amb_act2male_10_10");
+  for (let i = 0; i < 6; i++) view.update({}, 0.5, null);
+  assert.ok(walker.x > 100 && walker._walked?.fpd === 8, `路徑村民應向前移動，目前 x=${walker.x}`);
+  // 動物已併入 manifest.animals 與 art.animals
+  assert.equal(art.manifest.animals.length, 1);
+  assert.ok(art.animals.has("chicken"));
+  // 場景物件：Brazier2 替換重合的 bonfire（不重複疊火），Fog 另加為 scenery
+  const bonfires = art.manifest.objects.filter((o) => o.kind === "bonfire");
+  const sceneries = art.manifest.objects.filter((o) => o.kind === "scenery");
+  assert.equal(bonfires.length, 1);
+  assert.equal(art.looks[bonfires[0].sheet].frames.length, 20);
+  assert.equal(sceneries.length, 1);
+  assert.equal(art.looks[sceneries[0].sheet].frames.length, 39);
+  assert.equal(art.looks[sceneries[0].sheet].frames[10].frame.x, 0);
+  assert.equal(art.looks[sceneries[0].sheet].frames[10].frame.y, 60);
+
+  const diag = ambLoader.read().mods[0].state;
+  assert.equal(diag.ambientCount, 2);
+  assert.equal(diag.animalCount, 1);
+  assert.equal(diag.sceneObjCount, 2);
+  assert.equal(diag.pathWalkerCount, 1);
+
+  ambLoader.unloadAll("test");
+});
+
+test("roof.js：相鄰屋頂分棟淡出、換格才查表、靠近被蓋住的 NPC 觸發、離開恢復且停用還原", () => {
+  const vm = require("node:vm");
+  const roofCode = fs.readFileSync(path.join(CAMP_DIR, "roof.js"), "utf8");
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(roofCode, ctx);
+  assert.equal(typeof ctx.roofInstall, "function");
+
+  const makeRoof = (u, v, w = 160, h = 160, oy = 200) => {
+    const x = (u - v) * 80;
+    const y = (u + v) * 40;
+    return {
+      x, y, building: "",
+      sprite: {
+        alpha: 1,
+        visible: true,
+        zIndex: y + 160,
+        anchor: { x: 0.5, y: oy / h },
+        texture: { frame: { width: w, height: h }, width: w, height: h },
+      },
+    };
+  };
+
+  // 兩棟獨立建築：(5,5)+(5,6) 為第一棟、(15,15) 為第二棟
+  const rA1 = makeRoof(5, 5);
+  const rA2 = makeRoof(5, 6);
+  const rB = makeRoof(15, 15);
+  const npcA = { id: "kashya", name: "艾席拉", x: (5 - 5) * 80, y: (5 + 5) * 40 };
+  const npcAmb = { id: "amb1", name: "", x: (15 - 15) * 80, y: (15 + 15) * 40 };
+
+  let origRoofsSeenDuringUpdate = -1;
+  const view = {
+    roofs: [rA1, rA2, rB],
+    npcs: [npcA, npcAmb],
+    update() { origRoofsSeenDuringUpdate = this.roofs.length; },
+  };
+  const ctrl = ctx.roofInstall(view);
+  assert.ok(ctrl);
+  assert.equal(ctrl.stats().buildings, 2);
+  assert.equal(rA1.building, rA2.building, "相鄰屋頂應歸為同一棟");
+  assert.notEqual(rA1.building, rB.building, "分離屋頂應分為不同棟");
+  assert.equal(ctrl.stats().coveredNpcs.length, 1, "僅命名 NPC 觸發靠近淡出");
+
+  // 站在遠處戶外：原版 update 看不到 roofs（不掃描不覆寫），所有屋頂維持不透明
+  view.update({ x: -1200, y: 1200 }, 0.1, null);
+  assert.equal(origRoofsSeenDuringUpdate, 0);
+  assert.equal(view.roofs.length, 3, "呼叫結束後必須還原 view.roofs");
+  assert.equal(rA1.sprite.alpha, 1);
+  assert.equal(rB.sprite.alpha, 1);
+
+  // 走近第一棟（靠近艾席拉，但不在 rA1 同一格）：第一棟淡出，第二棟不變
+  view.update({ x: npcA.x + 80, y: npcA.y - 40 }, 0.3, null);
+  assert.equal(rA1.sprite.alpha, 0);
+  assert.equal(rA1.sprite.visible, false);
+  assert.equal(rA2.sprite.alpha, 0);
+  assert.equal(rB.sprite.alpha, 1);
+  assert.equal(rB.sprite.visible, true);
+
+  // 離開後逐步淡入恢復
+  view.update({ x: -1200, y: 1200 }, 0.1, null);
+  assert.ok(rA1.sprite.alpha > 0 && rA1.sprite.alpha < 1, "離開後應平滑淡入");
+  assert.equal(rA1.sprite.visible, true);
+  view.update({ x: -1200, y: 1200 }, 0.5, null);
+  assert.equal(rA1.sprite.alpha, 1);
+
+  // 停用還原
+  view.update({ x: npcA.x, y: npcA.y }, 0.3, null);
+  assert.equal(rA1.sprite.alpha, 0);
+  ctrl.restore();
+  assert.equal(rA1.sprite.alpha, 1);
+  assert.equal(rA1.sprite.visible, true);
+  assert.equal(rA2.sprite.alpha, 1);
 });
 
 (async () => {

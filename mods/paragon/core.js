@@ -3,9 +3,9 @@ const paragonCore = (() => {
   // 每列的上限、顯示倍率與實際加成都以此表為準（畫面、說明、計算共用）。
   const rows = [
     [{ cap: Infinity, rate: 1, stat: "primary" }, { cap: Infinity, rate: 1, stat: "vitality" }, { cap: 10, rate: 1, stat: "frw" }, { cap: Infinity, rate: -0.1, stat: "floor" }],
-    [{ cap: 20, rate: 1, stat: "attackDamage" }, { cap: 10, rate: 1, stat: "damage" }, { cap: 10, rate: 1, stat: "attackSpeed" }, { cap: 10, rate: 1, stat: "castBase" }],
+    [{ cap: Infinity, rate: 1, stat: "attackDamage" }, { cap: Infinity, rate: 1, stat: "damage" }, { cap: Infinity, rate: 1, stat: "attackSpeed" }, { cap: Infinity, rate: 1, stat: "castBase" }],
     [{ cap: 10, rate: 1, stat: "lifePercent" }, { cap: 20, rate: 1, stat: "resists" }, { cap: 5, rate: 1, stat: "damageReduction" }, { cap: 15, rate: 2, stat: "regen" }],
-    [{ cap: 15, rate: 2, stat: "mana" }, { cap: 15, rate: 2, stat: "afterKill" }, { cap: 10, rate: 2, stat: "addExperience" }, { cap: 10, rate: 2, stat: "pickup" }]
+    [{ cap: Infinity, rate: 2, stat: "mana" }, { cap: 15, rate: 2, stat: "afterKill" }, { cap: 10, rate: 2, stat: "addExperience" }, { cap: 10, rate: 2, stat: "pickup" }]
   ];
   const nodeGroups = {
     off: ["strike", "pierce", "power", "weapon"],
@@ -37,13 +37,14 @@ const paragonCore = (() => {
   const integer = (x, max = Number.MAX_SAFE_INTEGER) => Number.isFinite(x) ? Math.max(0, Math.min(max, Math.floor(x))) : 0;
   const need = n => 3e7 * (1 + n / 10 + (n / 150) ** 3);
   function cost(n, m) { const s1 = m * (m - 1) / 2, s2 = m * (m - 1) * (2 * m - 1) / 6; return 3e7 * (m + (m * n + s1) / 10 + (m * n ** 3 + 3 * n * n * s1 + 3 * n * s2 + s1 * s1) / 150 ** 3); }
-  const points = n => { n = integer(n); const p = Math.floor(Math.min(n, 400) / 2); return groups.map((_, i) => Math.max(0, Math.floor((p + 3 - i) / 4)) + (i ? 0 : Math.floor(Math.max(0, n - 400) / 10))); };
+  // 點數是四類共用的一個總數，分類本身沒有上限，只有單項有各自的上限。
+  const points = n => { n = integer(n); return Math.floor(Math.min(n, 400) / 2) + Math.floor(Math.max(0, n - 400) / 10); };
+  const spent = b => groups.reduce((sum, g) => sum + b[g].reduce((a, v) => a + v, 0), 0);
   const blank = () => ({ core: [0, 0, 0, 0], off: [0, 0, 0, 0], def: [0, 0, 0, 0], uti: [0, 0, 0, 0], nodes: [] });
   function cleanBuild(src, level) {
-    const b = blank(), limits = points(level), input = src && typeof src === "object" ? src : {};
-    let excess = false;
-    groups.forEach((g, i) => { b[g] = b[g].map((_, j) => integer(input[g]?.[j], rows[i][j].cap)); if (b[g].reduce((a, v) => a + v, 0) > limits[i]) excess = true; });
-    if (excess) return blank();
+    const b = blank(), input = src && typeof src === "object" ? src : {};
+    groups.forEach((g, i) => { b[g] = b[g].map((_, j) => integer(input[g]?.[j], rows[i][j].cap)); });
+    if (spent(b) > points(level)) return blank();
     const seen = new Set();
     for (const n of Array.isArray(input.nodes) ? input.nodes : []) { if (!n || !Object.hasOwn(nodes, n.id) || seen.has(n.id) || b.nodes.length >= milestones.filter(x => level >= x).length) continue; seen.add(n.id); b.nodes.push({ id: n.id, rank: integer(n.rank, 5) }); }
     if (b.nodes.reduce((a, n) => a + n.rank, 0) > Math.floor(level / 50)) b.nodes.forEach(n => { n.rank = 0; });
@@ -166,5 +167,5 @@ const paragonCore = (() => {
     if (!(oldM > 0) || !Number.isFinite(oldM) || !Number.isFinite(newM) || newM <= oldM) return 1;
     return newM / oldM;
   }
-  return { groups, milestones, rows, nodeGroups, nodeCategory, nodes, need, points, blank, cleanBuild, clean, gain, mods, stats, baseResist, unclampedResist, resistMult, floorRatio };
+  return { groups, milestones, rows, nodeGroups, nodeCategory, nodes, need, points, spent, blank, cleanBuild, clean, gain, mods, stats, baseResist, unclampedResist, resistMult, floorRatio };
 })();

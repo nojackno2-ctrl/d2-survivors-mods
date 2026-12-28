@@ -4,7 +4,7 @@
 
 《D2 Survivors》單機玩法 mod。每個 mod 各自獨立，想玩哪個就開哪個。
 
-> **必須搭配「D2 倖存者工具包」v1.2.21 以上才能使用。**
+> **必須搭配「D2 倖存者工具包」v1.2.22 以上才能使用。**
 > 官網下載：<https://d2-survivors-toolkit.nojackno2.workers.dev/>
 
 ## 怎麼安裝
@@ -12,7 +12,7 @@
 1. 到[官網](https://d2-survivors-toolkit.nojackno2.workers.dev/)下載並安裝工具包。
 2. 開啟工具包，進入「Mod」頁。這裡的 mod 會直接列出來，不必另外下載檔案。
 3. 按「安裝」，再打開開關。
-4. 啟動遊戲，在營地的傳送點選「Mod」進入。隊伍、巔峰等級和每日任務不必另外進入，打開就生效。
+4. 啟動遊戲，在營地的傳送點「第五章・Mod 關卡」進入。隊伍、巔峰等級和每日任務不必另外進入，打開就生效。
 
 ## 使用前先知道
 
@@ -37,7 +37,7 @@
 - 隊伍的加成會互相影響：聖騎士和傭兵的靈氣、德魯伊的靈魂照到附近的人，戰嘯分給喊的當下在附近的人。弓手的心靈視野（內視）、戰鬥怒吼這類讓怪物多受傷害的效果，全隊都吃得到。同一種只取最強的，不同種可以同時有。
 - 怪物會像《暗黑破壞神 2》多人遊戲一樣變強：每多一名隊友，血量多 50%，傷害多約 6%，數量多 10%。獎勵也照原版變多：每多一人經驗多 50%，裝備和金幣三人約 2 倍、八人約 2.6 倍。沒帶人就全部恢復，數值都能在設定調整。
 - 隊友三不五時會說話：會互虧、鬥嘴，倒地被吐槽，還會抱怨你都不幫他換裝備。可以調整頻率或關閉。
-- 在營地時，其他角色和他們的傭兵會在你附近走動，也會站在倉庫或傳送點旁。點他們一樣可以切換角色。
+- 在營地時，其他角色和他們的傭兵會在你附近走動，點他們可切換角色。自動地圖標示隊友（綠色十字加名字，倒地變紅留在屍體位置）、營地角色與傭兵（小號藍色十字），可在設定開關。
 - 你和其他角色得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用原版接著玩。
 
 ### 巔峰等級
@@ -46,25 +46,26 @@
 
 - 怎麼獲得：角色滿 99 級後打怪開始累積巔峰經驗（召喚物、可破壞物與訓練模式不計算，恐怖層經驗較多）；下方經驗條會改為藍色顯示巔峰進度，移上去可看詳情。
 - 每級自動：每升 1 級自動 +1% 魔法尋寶、+1% 金幣尋獲，無上限且不需配點。
-- 四大類：每 2 級依核心、攻擊、防禦、通用輪流給 1 點到 400 級（各 50 點）；之後每 10 級給核心 1 點。無遞減。
+- 四大類：核心、攻擊、防禦、通用共用同一份點數，想投哪一類都可以。400 級以前每 2 級得 1 點，之後每 10 級得 1 點。主屬性、體力、突破抗性、法力與攻擊類四項沒有上限，其他單項有各自的上限。
 - 突破抗性：每點讓怪物抗性下限降低 0.1%（從 -100% 往下延伸），需先把抗性壓到 -100% 以下才有用。
 - 傳奇節點：50／150／300／500／800 級各開啟 1 格，每 50 級得 1 階（每格最多 5 階）。依攻擊／防禦／通用／特殊上色；專家模式不提供不滅。
-- 操作方式：按角色鍵（預設 C）會在右側顯示原版風格巔峰面板，按 I 切回背包、再按一次關閉；營地亦可展開大畫面。按住加減連續調整，Shift 10 點，Ctrl 加滿，重置按兩次。
+- 操作方式：角色鍵（預設 C）開角色與巔峰面板，背包鍵（預設 I）開背包，再按一次關閉；營地可展開大畫面。按住加減連續調整，Shift 10 點，Ctrl 加滿，重置按兩次。
 - 共用與隊友：同模式所有角色共用等級與配點，普通與專家分開（專家預設關閉）。滿 99 級隊友也會套用，主屬性依各角色配點自動決定。
 - 停用之後：加成只在 mod 開啟時有效；關閉後等級與配點會保留，原版存檔不變可接著玩。靠巔峰打下的恐怖層紀錄會保留，停用後可能打不動同一層。
 - 尋寶和金幣加成與層數加成相加，層數越高效果越不明顯。可在設定調整經驗倍率、隊友套用、升級通知與專家模式開關。
 
 ### 更換營地
 
-把營地換成第 2～5 章城鎮（魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯），並可切換天氣與音樂。
+把營地換成第 2～5 章城鎮（魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯），連同各章 NPC 本人外觀、名字、語音、天氣與音樂。
 
-- 把第一章俠盜營地換成第 2～5 章的城鎮：魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯。
-- 需要你自己的電腦已安裝《暗黑破壞神 II：獄火重生》，並使用瀏覽器啟動新版工具包。
-- 第一次使用會在背景準備城鎮素材，約需十幾秒；完成前會維持原本的營地。
-- 所有功能（商店、鍛造、賭博、傭兵、重置、倉庫、傳送點）都和原本營地相同。
-- 可在設定選擇要切換的章節，以及是否跟著切換天氣與背景音樂。
-- 關掉或移除這個 mod 後，就會自動回到原本的第一章營地。
-- 不會修改或寫入任何遊戲存檔欄位；專家模式一律維持原本營地。
+- 把營地換成第 2～5 章的城鎮：魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯；俠盜營地也往外擴大，走到邊緣不會看到黑邊。
+- 切換城鎮：打開傳送點，每一章的第一格就是該章城鎮；也可以跟瓦瑞夫、馬席夫或泰瑞爾說「前往其他城鎮」。下次進遊戲會記得。
+- 各章的人都是本人：外觀、官方名字、語音和站的位置都跟原版一樣，城裡還有會走動的村民和動物。走進屋子，屋頂會變透明。
+- 第四章沒有瓦瑞夫，賈梅拉同時負責重置與賭博；點她會在選單裡提供兩種功能。
+- 需要你自己安裝的《暗黑破壞神 II：獄火重生》或舊版《暗黑破壞神 II》＋毀滅之王，並用瀏覽器啟動遊戲。找不到時，到工具包控制台的「《暗黑破壞神 II》安裝位置」指定資料夾。
+- 第一次使用會在背景準備城鎮，約半分鐘；完成前維持原本的營地。素材只留在你的電腦。
+- 設定可以選城鎮，以及要不要跟著換天氣和音樂。
+- 關掉或移除這個 mod 就回到原本的營地。不會改動存檔；專家模式一律維持原本營地。
 
 ### 每日任務
 
@@ -72,7 +73,7 @@
 
 - 每天三個任務：普通、困難、挑戰各一個，例如單場擊殺、限時打贏恐怖層、連勝。恐怖層的要求會跟著目前角色打贏過的最高層調整。
 - 打任何關卡都會累積，原版關卡和其他 mod 的關卡都算。
-- 戰鬥中不會顯示在畫面上，完成時才通知幾秒。要看進度和獎勵，在營地點左上方的「每日任務」。
+- 戰鬥中不會顯示在畫面上，完成時才通知幾秒。要看進度和獎勵，在營地跟阿卡拉說話，選「每日任務」。換成其他章的營地時，改找卓格南、奧瑪斯、賈梅拉或瑪拉。
 - 獎勵：普通給金幣和一把鑰匙，困難給金幣和一件高階獨特裝備，挑戰給金幣和兩件。裝備的隨機屬性全部是最高值。
 - 三個任務的金幣加起來，等於恰西全部屬性各升一級的總費用，再加上目前角色用最高層數打 20 場的金幣收益。收益依你實際打到的金幣換算，任務清單會列出兩個數字。
 - 三個都完成，再送三種鑰匙各一把和一個赦免徽章；每連續完成 7 天，再送兩件屬性全滿的高階獨特裝備。
@@ -83,7 +84,7 @@
 
 一次上場 10 隻頭目，打完一波又一波，越後面越強。
 
-- 從營地傳送點的「Mod」進入頭目連戰，場上沒有小怪。
+- 從營地傳送點的「第五章・Mod 關卡」進入頭目連戰，場上沒有小怪。
 - 戰鬥地點固定為世界之石大殿，搭配巴爾音樂與世界之石環境音，不會改變原本章節進度或任務。
 - 每一波同時上場 10 隻頭目，從 14 種裡隨機抽，包含女伯爵、五大魔王和超級頭目，每一場的組合都不同。
 - 全部打倒後休息 5 秒再來下一波，每一波都更強。預設 5 波，波數設 0 會一直打到陣亡。
@@ -97,7 +98,7 @@
 
 同一個戰場一直打下去，一波比一波強，看你能撐到第幾波。
 
-- 從營地傳送點的「Mod」進入無盡模式，在同一個戰場一直打下去，不會換幕也不會通關。
+- 從營地傳送點的「第五章・Mod 關卡」進入無盡模式，在同一個戰場一直打下去，不會換幕也不會通關。
 - 每 60 秒進入下一波，怪物的血量、傷害和數量會越來越高。
 - 每 5 波出現一隻頭目，並發一次金幣獎勵，波次越高給越多。
 - 陣亡或自己離開就結算，記錄最高波次、存活時間和擊殺數。
@@ -125,7 +126,7 @@ node tools/build-release.cjs  # 產生 dist/ 的發布檔與清單
 
 Single-player gameplay mods for *D2 Survivors*. Each mod stands alone, so you only turn on what you want to play.
 
-> **These mods require the D2 Survivors Toolkit v1.2.21 or later.**
+> **These mods require the D2 Survivors Toolkit v1.2.22 or later.**
 > Get it from the official site: <https://d2-survivors-toolkit.nojackno2.workers.dev/>
 
 ### Install
@@ -133,7 +134,7 @@ Single-player gameplay mods for *D2 Survivors*. Each mod stands alone, so you on
 1. Download and install the toolkit from the [official site](https://d2-survivors-toolkit.nojackno2.workers.dev/).
 2. Open the toolkit and go to the "Mod" page. These mods are already listed there, so there is nothing else to download.
 3. Click Install, then switch the mod on.
-4. Start the game and choose "Mod" at the camp waypoint. Party, Paragon Levels and Daily Quests need no entry; they work as soon as they are on.
+4. Start the game and choose a stage under "Act V · Mod Stages" at the camp waypoint. Party, Paragon Levels and Daily Quests need no entry; they work as soon as they are on.
 
 ### Good to know
 
@@ -157,7 +158,7 @@ Invite your characters or a clone of your current class in every mode.
 - Buffs are shared: auras, Druid spirits, shouts and marks such as Inner Sight, from players and mercenaries alike, count for everyone nearby. Only the strongest of a kind applies.
 - Monsters scale like Diablo II multiplayer: each teammate adds 50% life, 6% damage and 10% more monsters. Rewards grow too: 50% more experience each, and 2x loot for three or 2.6x for eight.
 - Teammates talk now and then. They tease each other, mock whoever falls and complain that you never upgrade their gear. You can change how often or turn it off.
-- In camp your other characters and their mercenaries wander around near you and stop by the stash or waypoint. Click one to switch to it as usual.
+- In camp other heroes wander nearby; click to switch. The automap marks teammates (green, red if down), camp heroes and mercs (small blue cross), toggleable in settings.
 - Invite a clone with your gear, skills and mercenary. It levels with you but is not saved separately; your progress saves normally.
 
 #### Paragon Levels
@@ -166,25 +167,26 @@ Earn Paragon experience at maximum level and assign bonuses in camp.
 
 - How to earn: After 99, defeat monsters for Paragon XP (no summons, breakables, or training; Terror yields more). The XP bar turns blue to show Paragon progress; hover for level and percent.
 - Auto per level: Each Paragon level automatically grants +1% Magic Find and +1% Gold Find with no cap.
-- Core groups: Gain 1 point every 2 levels rotating Core, Attack, Defense, Utility up to level 400 (50 each), then +1 Core every 10 levels. No diminishing returns.
+- Core groups: All four share one point pool: 1 point every 2 levels up to 400, then 1 every 10. Primary attribute, Vitality, Resist floor, Mana and all Attack stats are uncapped; others have caps.
 - Resist floor: Each point lowers monsters' resistance floor by 0.1% below -100%. Lower their resistance to the cap first for it to help.
 - Legendary nodes: Slots unlock at 50, 150, 300, 500, and 800. Gain 1 rank every 50 levels (max 5 per slot). Color-coded by type; Immortal is disabled in Hardcore.
-- Controls: Character key (default C) shows the D2-style Paragon panel on the right; press I for bag, again to close, or Expand in camp. Hold +/− to repeat, Shift ±10, Ctrl max, Reset twice.
+- Controls: Character key (default C) opens stats and Paragon; Inventory key (default I) opens the bag. Expand in camp. Hold +/− to repeat, Shift ±10, Ctrl max, Reset twice.
 - Shared build: All characters in a mode share level and build. Normal and Hardcore are separate. Level 99 teammates benefit; primary attribute follows each hero.
 - When disabled: Bonuses apply only while enabled. Progress remains and vanilla saves stay playable. Terror records remain, though the same tier may be harder.
 - Magic and gold find add to tier bonuses, so higher tiers see smaller relative gains. Adjust XP rate, teammates, notices, and Hardcore in settings.
 
 #### Town Camp
 
-Switch camp to Act 2-5 towns (Lut Gholein, Kurast Docks, Pandemonium Fortress, Harrogath) with optional weather and music.
+Switch camp to Act 2-5 towns (Lut Gholein, Kurast Docks, Pandemonium Fortress, Harrogath) with authentic NPC sprites, names, voices, weather, and music.
 
-- Replaces the Act 1 Rogue Encampment with Act 2-5 towns: Lut Gholein, Kurast Docks, Pandemonium Fortress, and Harrogath.
-- Requires your own copy of Diablo II: Resurrected installed and the updated toolkit launched in browser mode.
-- The first time prepares town assets in the background (around 10-20 seconds); the original camp stays until ready.
-- All functions (trade, forge, gamble, mercenaries, reset, stash, waypoint) work the same as the original camp.
-- Choose the target town act and whether to switch weather and music in the mod settings.
-- Turning off or removing this mod returns you to the original Act 1 camp.
-- Never modifies or writes any save fields. Hardcore mode always uses the original camp.
+- Turns your camp into the Act 2-5 towns: Lut Gholein, the Kurast Docks, the Pandemonium Fortress and Harrogath. The Rogue Encampment is also extended, so you never see a black edge.
+- Switch towns at the waypoint: the first entry of each act is its town. You can also ask Warriv, Meshif or Tyrael to travel. Your choice is remembered.
+- Every town has its own people with original looks, names, voices and positions, plus villagers and animals walking around. Roofs fade when you step inside.
+- Act 4 has no Warriv. Jamella handles both respec and gambling; her menu offers the two services.
+- Requires your own Diablo II: Resurrected, or classic Diablo II with Lord of Destruction, and browser launch. If it is not found, set the folder under Diablo II location on the toolkit console.
+- The first use prepares the towns in the background, about half a minute. The original camp stays until then, and the files stay on your computer.
+- Settings let you pick the town and whether weather and music follow it.
+- Turn the mod off to return to the original camp. Your save is never changed, and Hardcore always keeps the original camp.
 
 #### Daily Quests
 
@@ -192,7 +194,7 @@ Three demanding quests a day that count in every stage. Rewards include perfect-
 
 - Three quests a day: one Normal, one Hard and one Challenge, such as single-run kills, timed Terror clears or win streaks. Terror requirements follow your current hero's best cleared tier.
 - Progress counts in every stage, both the base game's and those of other mods.
-- Nothing stays on screen in battle. You get a short notice when a quest is done. To see progress and rewards, click "Daily Quests" at the top left in camp.
+- Nothing stays on screen in battle, only a short notice when a quest is done. To see quests, talk to Akara and choose "Daily Quests" (Drognan, Ormus, Jamella or Malah in other towns).
 - Rewards: Normal pays gold and a key, Hard pays gold and a high-level unique item, Challenge pays gold and two of them. They always have perfect rolls.
 - The gold from all three quests equals raising every Charsi upgrade once plus 20 runs at your hero's best tier, based on the gold you really earn. The quest list shows both numbers.
 - Finishing all three adds one of each key and a Token of Absolution. Every 7 days in a row adds two high-level uniques with perfect rolls.
@@ -203,7 +205,7 @@ Three demanding quests a day that count in every stage. Rewards include perfect-
 
 Ten bosses at once, wave after wave, each stronger than the last.
 
-- Enter from the "Mod" entry at the camp waypoint. There are no regular monsters.
+- Enter from "Act V · Mod Stages" at the camp waypoint. There are no regular monsters.
 - Every run takes place in the Worldstone Chamber with Baal's music and ambience, without changing your campaign or quest progress.
 - Each wave sends in 10 bosses at once, drawn at random from 14, including the Countess, the five act bosses and the uber bosses. Every run is different.
 - Defeat them all, rest 5 seconds, then face the next, stronger wave. The default is 5 waves; set it to 0 to fight until you die.
@@ -217,7 +219,7 @@ Ten bosses at once, wave after wave, each stronger than the last.
 
 One battlefield, endless waves that keep getting stronger. See how long you last.
 
-- Enter from the "Mod" entry at the camp waypoint. You fight on a single battlefield with no act change and no victory screen.
+- Enter from "Act V · Mod Stages" at the camp waypoint. You fight on a single battlefield with no act change and no victory screen.
 - A new wave starts every 60 seconds. Monster life, damage and numbers keep rising.
 - A boss appears every 5 waves along with a gold reward that grows with the wave.
 - The run is scored when you die or leave: best wave, time survived and kills.

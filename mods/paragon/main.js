@@ -34,7 +34,7 @@ const P_TEXT = {
     [["主能力", "生命力", "移動速度", "耐性突破"], ["武器ダメージ", "スキルダメージ", "攻撃速度", "詠唱速度"], ["ライフ", "全耐性", "物理軽減", "ライフ回復"], ["マナ", "撃破時回復", "経験値", "拾得範囲"]],
     [["주 능력치", "활력", "이동 속도", "저항 돌파"], ["무기 피해", "기술 피해", "공격 속도", "시전 속도"], ["생명력", "모든 저항", "물리 피해 감소", "생명력 회복"], ["마나", "처치 시 회복", "경험치", "획득 범위"]]
   ],
-  attrs: [["力量", "敏捷", "能量"], ["Strength", "Dexterity", "Energy"], ["筋力", "敏捷", "エネルギー"], ["힘", "민첩", "에너지"]],
+  attrs: [["力量", "敏捷", "精力"], ["Strength", "Dexterity", "Energy"], ["筋力", "敏捷", "エネルギー"], ["힘", "민첩", "에너지"]],
   nodes: {
     strike: ["破甲", "Crushing", "破砕", "강타"], pierce: ["元素穿透", "Piercing", "属性貫通", "원소 관통"], skill: ["技藝精通", "Mastery", "技の熟練", "기술 숙련"], blood: ["嗜血", "Bloodlust", "渇血", "피의 갈증"],
     power: ["戰鬥精通", "Power", "戦闘熟練", "전투 숙련"], weapon: ["武器精通", "Weapons", "武器熟練", "무기 숙련"], guard: ["堅守", "Guard", "堅守", "수호"], vitality: ["生命之源", "Vigor", "生命の源", "생명의 원천"], fortune: ["尋寶者", "Fortune", "幸運", "행운"], recovery: ["再生", "Recovery", "再生", "재생"],
@@ -42,7 +42,7 @@ const P_TEXT = {
   },
   reset: ["重置", "Reset", "リセット", "초기화"], confirm: ["再按一次重置", "Press again", "もう一度押す", "다시 누르기"], average: ["自動分配", "Auto-assign", "自動で割り振り", "자동 분배"], close: ["關閉", "Close", "閉じる", "닫기"], back: ["返回", "Back", "戻る", "뒤로"], remove: ["拿掉節點", "Remove node", "ノードを外す", "노드 제거"],
   empty: ["選擇節點", "Choose a node", "ノードを選ぶ", "노드 선택"], prev: ["請先選前一格", "Fill previous slot first", "前の枠を先に選ぶ", "앞 칸을 먼저 선택"], locked: ["巔峰 {n} 級解鎖", "Unlocks at {n}", "{n} で解放", "{n}레벨에 해금"],
-  points: ["未分配點數", "Unspent points", "未割り振り", "미사용 포인트"], left: ["剩 {n} 點", "{n} left", "残り {n}", "{n} 남음"], nodesTitle: ["傳奇節點", "Legendary nodes", "伝説ノード", "전설 노드"], nodeLeft: ["可升 {n} 階", "{n} ranks left", "残り {n} 段階", "{n}단계 남음"],
+  points: ["未分配點數", "Unspent points", "未割り振り", "미사용 포인트"], nodesTitle: ["傳奇節點", "Legendary nodes", "伝説ノード", "전설 노드"], nodeLeft: ["可升 {n} 階", "{n} ranks left", "残り {n} 段階", "{n}단계 남음"],
   pick: ["選擇傳奇節點", "Choose a legendary node", "伝説ノードを選ぶ", "전설 노드 선택"], pickHint: ["隨時可以更換，已經升的階級會保留。", "Swap any time; ranks are kept.", "いつでも変更でき、段階は引き継がれます。", "언제든 바꿀 수 있고 단계는 유지됩니다."],
   sub: ["等級與配點由全部角色共用", "Level and build are shared by all characters", "レベルと割り振りは全キャラクター共通", "레벨과 분배는 모든 캐릭터가 공유"],
   auto: ["每級自動：魔法尋寶 +{n}%　金幣 +{n}%", "Auto per level: MF +{n}%  Gold +{n}%", "自動強化：魔法発見 +{n}%　金貨 +{n}%", "레벨당 자동: 마법 발견 +{n}%  금화 +{n}%"],
@@ -54,8 +54,6 @@ const P_TEXT = {
   rank: ["{n} 階：", "Rank {n}: ", "{n} 段階：", "{n}단계: "],
   inactive: ["未升階 · 1 階：{d}", "Inactive · Rank 1: {d}", "未強化 · 1 段階：{d}", "미강화 · 1단계: {d}"],
   xpTip: ["巔峰 {n} 級　{p}%（{x}／{m}）", "Paragon {n}　{p}% ({x} / {m})", "パラゴン {n}　{p}%（{x}／{m}）", "정복자 {n}레벨　{p}%（{x}／{m}）"],
-  bag: ["背包", "Bag", "装備", "가방"],
-  bagTip: ["切換回背包（I）", "Switch to bag (I)", "装備へ切替（I）", "가방으로 전환 (I)"],
   expand: ["展開", "Expand", "拡大", "확대"],
   levelShort: ["等級", "Lv", "Lv", "레벨"],
   pointsShort: ["未分配", "Points", "残り", "잔여"],
@@ -105,7 +103,7 @@ function pPrimary(instance, cls) {
   if (!values.every(Number.isFinite)) return fallback;
   const max = Math.max(...values); return values.filter(v => v === max).length === 1 ? keys[values.indexOf(max)] : fallback;
 }
-const pLeft = (b, group) => Math.max(0, paragonCore.points(pStore().level)[group] - pSum(b[paragonCore.groups[group]]));
+const pLeft = b => Math.max(0, paragonCore.points(pStore().level) - paragonCore.spent(b));
 const pNodeLeft = b => Math.max(0, Math.min(25, Math.floor(pStore().level / 50)) - pSum(b.nodes.map(n => n.rank)));
 const pNodeRank = (b, id) => b?.nodes?.find(n => n.id === id)?.rank || 0;
 const pIsCamp = () => !!pEnabled && pApi?.game.raw() === pGame && !!pGame?.camp && (pGame.state === "camp" || (pGame.state === "character" && pGame.characterReturn !== "playing"));
@@ -345,7 +343,6 @@ function pCharCallbacks() {
     rank: pRank,
     pick: pPick,
     average: pAverage,
-    onSwitchMode(next) { pCharIntent = next; },
     onArtMissing() {
       if (!pCharArtWarned) {
         pCharArtWarned = true;
@@ -705,7 +702,7 @@ async function pPrepare() {
 }
 function pUpdateButton() {
   if (!pApi) return; const b = pBuild(), s = pStore();
-  const count = b && s ? paragonCore.groups.reduce((n, _, i) => n + pLeft(b, i), 0) + pNodeLeft(b) : 0;
+  const count = b && s ? pLeft(b) + pNodeLeft(b) : 0;
   const label = `${pText("short")} ${s?.level || 0}${count ? `（${count}）` : ""}`;
   if (label !== pButton) { pButton = label; pApi.ui.setMenuButton(label, pOpen, { where: "camp" }); }
 }
@@ -730,10 +727,10 @@ function pNodeInfo(node, lang) {
 }
 const pChoices = () => Object.keys(paragonCore.nodes).filter(id => (id !== "immortal" || (pFlags.life && pMode() !== "hc")) && (!["hunter", "momentum"].includes(id) || pFlags.kill));
 function pModel() {
-  const s = pStore(), cls = pClass(), b = pBuild(), lang = pLanguage(), num = n => Number(n.toFixed(1)).toLocaleString("en"), limits = paragonCore.points(s.level), ratio = s.xp / paragonCore.need(s.level);
+  const s = pStore(), cls = pClass(), b = pBuild(), lang = pLanguage(), num = n => Number(n.toFixed(1)).toLocaleString("en"), ratio = s.xp / paragonCore.need(s.level), left = pLeft(b);
   const unit = [["", "", "%", "%"], ["%", "%", "%", "%"], ["%", "", "%", ["/秒", "/s", "/秒", "/초"][lang]], ["", "", "%", "%"]];
-  const columns = paragonCore.groups.map((g, t) => { const left = pLeft(b, t); return {
-    name: P_TEXT.tabs[lang][t], left, leftText: pText("left", { n: left }), limit: limits[t],
+  const columns = paragonCore.groups.map((g, t) => ({
+    name: P_TEXT.tabs[lang][t], spent: pSum(b[g]),
     rows: b[g].map((v, i) => {
       const rowDef = paragonCore.rows[t][i], cap = rowDef.cap, open = !Number.isFinite(cap);
       const primary = t === 0 && i === 0, floor = t === 0 && i === 3, afterKill = t === 3 && i === 1;
@@ -747,11 +744,11 @@ function pModel() {
         icon: P_ICONS.rows[t][i], attr: primary, hint,
         name: P_TEXT.rows[lang][t][i] + (primary ? `（${P_TEXT.attrs[lang][["str", "dex", "ene"].indexOf(pPrimary(pGame, cls))]}）` : ""),
         value: valueText, points: v, count: open ? String(v) : `${v}/${cap}`,
-        fill: open ? (limits[t] ? Math.min(100, v / limits[t] * 100) : 0) : v / cap * 100,
+        fill: open ? 100 : v / cap * 100,
         canAdd: !disabledFloor && left > 0 && (open || v < cap)
       };
     })
-  }; });
+  }));
   const unlocked = paragonCore.milestones.filter(x => s.level >= x).length, nodeLeft = pNodeLeft(b), info = (id, rank) => pNodeInfo({ id, rank }, lang);
   const nodes = paragonCore.milestones.map((at, i) => {
     const n = b.nodes[i]; if (n) return { state: "set", inactive: !n.rank, at, id: n.id, cat: paragonCore.nodeCategory(n.id), icon: P_ICONS.nodes[n.id], name: P_TEXT.nodes[n.id][lang], info: n.rank ? info(n.id, n.rank) : pText("inactive", { d: info(n.id, 1) }), nextInfo: n.rank > 0 && n.rank < 5 ? pText("nextRank", { n: n.rank + 1, d: info(n.id, n.rank + 1) }) : "", rank: n.rank, canAdd: nodeLeft > 0 && n.rank < 5 };
@@ -769,10 +766,10 @@ function pModel() {
     progress: `${Math.floor(ratio * 100)}%　${pShort(s.xp)} / ${pShort(paragonCore.need(s.level))}`,
     sub: pText("sub"), autoText: pText("auto", { n: s.level.toLocaleString("en") }), autoShort: pText("autoShort", { n: s.level.toLocaleString("en") }),
     readonly: !pIsCamp(), under99: pHeroLevel() < 99,
-    left: columns.reduce((n, c) => n + c.left, 0), columns, nodes, nodeLeft, nodeLeftText: pText("nodeLeft", { n: nodeLeft }),
+    left, columns, nodes, nodeLeft, nodeLeftText: pText("nodeLeft", { n: nodeLeft }),
     categories: ["off", "def", "uti", "spec"], catNames: P_TEXT.catNames[lang], choices,
     confirm: pConfirm, resetText: pText(pConfirm ? "confirm" : "reset"),
-    text: { title: pText("title"), short: pText("short"), points: pText("points"), nodes: pText("nodesTitle"), pick: pText("pick"), pickHint: pText("pickHint"), remove: pText("remove"), back: pText("back"), average: pText("average"), reset: pText("reset"), close: pText("close"), stepHint: pText("stepHint"), attrHint: pText("attrHint"), bag: pText("bag"), bagTip: pText("bagTip"), expand: pText("expand"), levelShort: pText("levelShort"), pointsShort: pText("pointsShort"), nodesShort: pText("nodesShort"), under99: pText("under99"), under99Short: pText("under99Short"), readonlyShort: pText("readonlyShort"), readonlyHint: pText("readonlyHint"), compactHint: pText("compactHint") }
+    text: { title: pText("title"), short: pText("short"), points: pText("points"), nodes: pText("nodesTitle"), pick: pText("pick"), pickHint: pText("pickHint"), remove: pText("remove"), back: pText("back"), average: pText("average"), reset: pText("reset"), close: pText("close"), stepHint: pText("stepHint"), attrHint: pText("attrHint"), expand: pText("expand"), levelShort: pText("levelShort"), pointsShort: pText("pointsShort"), nodesShort: pText("nodesShort"), under99: pText("under99"), under99Short: pText("under99Short"), readonlyShort: pText("readonlyShort"), readonlyHint: pText("readonlyHint"), compactHint: pText("compactHint") }
   };
 }
 const pShort = n => { try { return new Intl.NumberFormat(["zh-TW", "en", "ja", "ko"][pLanguage()], { notation: "compact", maximumFractionDigits: 1 }).format(n); } catch { return String(Math.round(n)); } };
@@ -804,7 +801,7 @@ function pChanged() {
 const pEdit = fn => (...args) => { if (!pIsCamp()) return; if (fn(pBuild(), ...args) === false) return; pConfirm = false; pChanged(); };
 const pChange = pEdit((b, t, i, amount) => {
   const g = paragonCore.groups[t], v = b[g]?.[i]; if (v === undefined || !Number.isFinite(amount) || (t === 0 && i === 3 && amount > 0 && !pFlags.floor)) return false;
-  const next = v + Math.max(-v, Math.min(amount, paragonCore.rows[t][i].cap - v, pLeft(b, t))); if (next === v) return false; b[g][i] = next;
+  const next = v + Math.max(-v, Math.min(amount, paragonCore.rows[t][i].cap - v, pLeft(b))); if (next === v) return false; b[g][i] = next;
 });
 const pRank = pEdit((b, i, amount) => { const n = b.nodes[i]; if (!n || !Number.isFinite(amount)) return false; const next = n.rank + Math.max(-n.rank, Math.min(amount, 5 - n.rank, pNodeLeft(b))); if (next === n.rank) return false; n.rank = next; });
 const pPick = pEdit((b, i, id) => {
@@ -819,7 +816,9 @@ function pSpread(values, free, caps) {
   let left = free - cost(lo); return values.map((n, i) => { let v = Math.max(n, Math.min(caps[i], lo)); if (left > 0 && v < caps[i]) { v++; left--; } return v; });
 }
 const pAverage = pEdit(b => {
-  paragonCore.groups.forEach((g, t) => { b[g] = pSpread(b[g], pLeft(b, t), b[g].map((v, i) => t === 0 && i === 3 && !pFlags.floor ? v : Math.min(Number.MAX_SAFE_INTEGER, paragonCore.rows[t][i].cap))); });
+  // 共用點數平均分到 16 個項目，單項到上限就把點數留給其他項目
+  const flat = paragonCore.groups.flatMap(g => b[g]), caps = flat.map((v, k) => k === 3 && !pFlags.floor ? v : Math.min(Number.MAX_SAFE_INTEGER, paragonCore.rows[k >> 2][k % 4].cap));
+  const spread = pSpread(flat, pLeft(b), caps); paragonCore.groups.forEach((g, t) => { b[g] = spread.slice(t * 4, t * 4 + 4); });
   pSpread(b.nodes.map(n => n.rank), pNodeLeft(b), b.nodes.map(() => 5)).forEach((rank, i) => { b.nodes[i].rank = rank; });
 });
 function pReset() { if (!pIsCamp()) return false; pStore().build = pBlank(); pConfirm = false; pChanged(); return true; }

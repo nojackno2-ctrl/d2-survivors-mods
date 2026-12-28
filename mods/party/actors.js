@@ -1416,8 +1416,23 @@ const actorsLib = (() => {
       try { const worn = getGame()?.equippedOf?.(cls) || {}; return ["weapon", "head", "body", "gloves", "belt", "boots", "amulet", "ring1", "ring2"].filter((k) => !worn[k]?.base); } catch { return []; }
     }
     const api = { prepare, roster, assemble, dismiss, commit, status, report, setStances: (map) => { if (party) party.opts.stance = { ...map }; }, face, say, bare, startCamp, stopCamp, leadMerc, campFaces, destroy, route,
+      // 自動地圖用的即時座標（唯讀）：隊友、陣亡屍體位置、各隊友傭兵
+      automapMembers: () => party && party.world === (getGame()?.world ?? party.world)
+        ? party.actors.map((a) => ({
+            id: a.self ? "self" : a.cls,
+            cls: a.cls,
+            self: !!a.self,
+            name: a.name,
+            x: a.player.x,
+            y: a.player.y,
+            down: a.down !== null,
+            merc: a.W.merc?.standing && (a.W.merc.player || finite(a.W.merc.x))
+              ? { x: a.W.merc.player?.x ?? a.W.merc.x, y: a.W.merc.player?.y ?? a.W.merc.y }
+              : null,
+          }))
+        : [],
       // 營地角色現在的狀況（診斷與實機測試用）
-      camp: () => campers && { heroes: campers.list.map((c) => ({ cls: c.h.cls, x: c.h.x, y: c.h.y, walking: !!c.goal, path: c.path?.length || 0, mode: c.walkMode, note: c.note })), mercs: campers.mercs.map((m) => ({ cls: m.p.cls, x: m.W.merc?.x, y: m.W.merc?.y, bad: !!m.bad })) } };
+      camp: () => campers && { heroes: campers.list.map((c) => ({ cls: c.h.cls, x: c.h.x, y: c.h.y, walking: !!c.goal, path: c.path?.length || 0, mode: c.walkMode, note: c.note })), mercs: campers.mercs.map((m) => ({ cls: m.p.cls, x: m.W.merc?.player?.x ?? m.W.merc?.x, y: m.W.merc?.player?.y ?? m.W.merc?.y, bad: !!m.bad })) } };
     return api;
   }
   return { createActors, resolveNative, chooseCard, heroFault, ahead };

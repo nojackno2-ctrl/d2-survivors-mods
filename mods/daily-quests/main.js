@@ -1,5 +1,5 @@
 // 每日任務：每天三個任務（普通、困難、挑戰），打任何關卡都會累積。
-// 戰鬥中不佔畫面：完成時才短暫通知；要看進度，回營地點「每日任務」。
+// 戰鬥中不佔畫面：完成時才短暫通知；要看進度，回營地跟阿卡拉說話，選「每日任務」（換成其他章的營地時是那一章的對應人物）。
 // 獎勵都是遊戲原版的東西（由工具包請遊戲自己產生），拿掉 mod 後照樣能用。
 const lang = (api) => { const raw = String(api?.lang ?? "zh-TW"); return raw === "zh-TW" || raw === "zh-CN" ? raw : "en"; };
 const tr = (api, tw, cn, en) => { const l = lang(api); return l === "zh-TW" ? tw : l === "zh-CN" ? cn : en; };
@@ -208,6 +208,59 @@ function openList(api) {
   api.ui.openForm({ title: tr(api, "每日任務", "每日任务", "Daily Quests"), note: note.join("\n\n"), fields: [], buttons: [{ id: "cancel", label: tr(api, "關閉", "关闭", "Close"), primary: true }] }, () => false);
 }
 
+// 入口：阿卡拉的對話選單。更換營地 mod 換成其他章時，卓格南、奧瑪斯、賈梅拉、瑪拉用的也是 akara 這個位置。
+let entryOf = null, entryHooks = [], entryButton = false;
+function questItem(api, game) {
+  const done = state?.quests.filter((q) => q.done).length ?? 0, waiting = state?.pending.length ?? 0;
+  return {
+    _d2daily: true,
+    label: tr(api, "每日任務", "每日任务", "Daily Quests"),
+    note: { text: tr(api, `今天完成 ${done}/3`, `今天完成 ${done}/3`, `${done}/3 done today`) + (waiting ? tr(api, `，${waiting} 件獎勵待領`, `，${waiting} 件奖励待领`, `, ${waiting} reward(s) waiting`) : ""), color: done === 3 ? "green" : "grey" },
+    run: () => { game.hud?.hideNpcMenu?.(); if (game.camp) game.state = "camp"; openList(api); },
+  };
+}
+function dropEntry(api) {
+  for (const hook of entryHooks) try { hook?.restore?.(); } catch {}
+  entryHooks = []; entryOf = null;
+  if (entryButton) { entryButton = false; api.ui.setMenuButton(null); }
+}
+function showButton(api) {
+  if (entryButton) return;
+  entryButton = true; api.ui.setMenuButton(tr(api, "每日任務", "每日任务", "Daily Quests"), () => openList(api), { where: "camp" });
+}
+function attachEntry(api) {
+  const game = api.game?.raw?.();
+  // 專家模式拿不到遊戲物件：已經掛上的對話選單照用，還沒掛上就用營地按鈕
+  if (!game) { if (!entryHooks.length) showButton(api); return; }
+  if (game === entryOf) return;
+  dropEntry(api); entryOf = game;
+  let page = ""; // 只加在阿卡拉的第一頁，不加在「找回以前的角色」等子頁
+  if (["openAkara", "talkInCamp", "showCampMenu"].every((name) => typeof game[name] === "function")) {
+    entryHooks = [
+      api.game.wrap(game, "openAkara", (original) => function (confirm, tab, ...rest) {
+        const before = page; page = tab ?? "main";
+        try { return original.call(this, confirm, tab, ...rest); } finally { page = before; }
+      }),
+      api.game.wrap(game, "showCampMenu", (original) => function (id, items, ...rest) {
+        if (state && id === "akara" && page === "main" && Array.isArray(items) && !items.some((x) => x?._d2daily)) items = [...items.slice(0, 1), questItem(api, this), ...items.slice(1)];
+        return original.call(this, id, items, ...rest);
+      }),
+      // 阿卡拉正在交代自己的任務時，遊戲只說話、不開選單；這時補開只有每日任務的選單，才不會找不到入口
+      api.game.wrap(game, "talkInCamp", (original) => function (id, ...rest) {
+        const result = original.call(this, id, ...rest);
+        if (state && id === "akara" && this.camp && this.state === "camp" && !this.swapping) this.showCampMenu(id, [questItem(api, this)]);
+        return result;
+      }),
+    ];
+  }
+  if (entryHooks.length === 3 && entryHooks.every(Boolean)) return;
+  // 遊戲改版掛不上時退回營地按鈕，不讓玩家沒有入口
+  for (const hook of entryHooks) try { hook?.restore?.(); } catch {}
+  entryHooks = [];
+  api.log.warn(tr(api, "找不到阿卡拉的對話選單，改用營地按鈕。", "找不到阿卡拉的对话选单，改用营地按钮。", "Akara's menu was not found; using a camp button instead."));
+  showButton(api);
+}
+
 function pinned(api) {
   if (!api.settings.get("pinProgress")) return api.ui.setBanner([]);
   api.ui.setBanner(state.quests.map((q) => `${q.done ? "✓" : "・"} ${questText(api, q, run?.best ?? state.best)}　${q.done ? "" : `${num(q.progress)}/${num(q.target)}`}`));
@@ -224,10 +277,11 @@ export default {
   onLoad(api) {
     state = null; run = null; dirty = false; giving = false; giveAt = 0; lastGold = null;
     openDay(api.ctx, api);
-    api.ui.setMenuButton(tr(api, "每日任務", "每日任务", "Daily Quests"), () => openList(api), { where: "camp" });
-    api.onCleanup(() => { if (state) save(api); api.ui.setMenuButton(null); api.ui.notice([]); api.ui.setBanner([]); });
+    attachEntry(api);
+    api.onCleanup(() => { if (state) save(api); dropEntry(api); api.ui.notice([]); api.ui.setBanner([]); });
   },
-  onWorldStart(ctx, api) { openDay(ctx, api); closeRun(api); if (ctx.inRun) beginRun(ctx); },
+  onCamp(ctx, api) { attachEntry(api); openDay(ctx ?? api.ctx, api); },
+  onWorldStart(ctx, api) { attachEntry(api); openDay(ctx, api); closeRun(api); if (ctx.inRun) beginRun(ctx); },
   onTick(_dt, ctx, api) {
     openDay(ctx, api);
     if (run && (ctx.worldId !== run.id || (!ctx.inRun && !ctx.tierDone && ["camp", "select", "menu", "dead"].includes(ctx.state)))) closeRun(api);

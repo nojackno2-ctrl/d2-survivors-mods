@@ -2,7 +2,7 @@
   "schema": 1,
   "specVersion": "0.2.0",
   "id": "community.endless-mode",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "authors": [
     "Community"
   ],
@@ -13,7 +13,7 @@
   "descriptions": { "zh-TW": "同一個戰場一直打下去，一波比一波強，看你能撐到第幾波。", "en": "One battlefield, endless waves that keep getting stronger. See how long you last." },
   "guide": {
     "zh-TW": [
-      "從營地傳送點的「Mod」進入無盡模式，在同一個戰場一直打下去，不會換幕也不會通關。",
+      "從營地傳送點的「第五章・Mod 關卡」進入無盡模式，在同一個戰場一直打下去，不會換幕也不會通關。",
       "每 60 秒進入下一波，怪物的血量、傷害和數量會越來越高。",
       "每 5 波出現一隻頭目，並發一次金幣獎勵，波次越高給越多。",
       "陣亡或自己離開就結算，記錄最高波次、存活時間和擊殺數。",
@@ -22,7 +22,7 @@
       "專家角色陣亡會真的死亡，所以專家模式預設不開放，可在設定中自行打開。"
     ],
     "en": [
-      "Enter from the \"Mod\" entry at the camp waypoint. You fight on a single battlefield with no act change and no victory screen.",
+      "Enter from \"Act V · Mod Stages\" at the camp waypoint. You fight on a single battlefield with no act change and no victory screen.",
       "A new wave starts every 60 seconds. Monster life, damage and numbers keep rising.",
       "A boss appears every 5 waves along with a gold reward that grows with the wave.",
       "The run is scored when you die or leave: best wave, time survived and kills.",

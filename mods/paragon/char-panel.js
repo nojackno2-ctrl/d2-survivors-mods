@@ -1,58 +1,55 @@
 // 角色畫面右側巔峰面板（320×432，與原版背包完全同尺寸同位置，使用原版石板、凹陷格、點陣字與按鈕）。
+// 角色鍵（C）固定顯示這個面板，背包鍵（I）固定顯示原版背包，畫面上沒有互相切換的按鈕。
 // 只在 #inventory-panel 內視覺蓋住，不移除任何背包 DOM（自動戰鬥／穿裝／整備與鼠標拿物品完全不受影響）。
 // 缺圖時自動退回原版背包，不硬畫假圖。
 const paragonCharPanel = (() => {
   const W = 320, H = 432;
   const STYLE_ID = "d2-paragon-char-style";
   const BLOCK_CLASSES = ["trading", "stashing", "stash-only", "forging", "merc", "inspecting", "charms"];
-  // 外框上的靜態凹陷黑格（完全對齊左側 stats.png 的標題列高度 y=8..28、y=31..68 與下方關閉鈕 y=385）
-  const BASE_BOXES = [
-    { x: 10, y: 8, w: 173, h: 20 },
-    { x: 192, y: 8, w: 118, h: 20 },
-    { x: 10, y: 31, w: 56, h: 37 },
-    { x: 70, y: 31, w: 148, h: 37 },
-    { x: 222, y: 31, w: 88, h: 37 },
-    { x: 10, y: 72, w: 300, h: 17 },
-    { x: 10, y: 94, w: 216, h: 20 },
-    { type: "close", x: 18, y: 385 }
-  ];
-  const ATTR_ROW_BOXES = [0, 1, 2, 3].flatMap(i => {
-    const y = 122 + i * 54;
-    return [
-      { x: 10, y, w: 24, h: 24 },
-      { x: 36, y: y + 2, w: 190, h: 20 },
-      { x: 10, y: y + 27, w: 104, h: 20 },
-      { x: 118, y: y + 27, w: 46, h: 20 }
-    ];
-  }).concat([{ x: 10, y: 342, w: 216, h: 30 }]);
-  const NODE_ROW_BOXES = [0, 1, 2, 3, 4].map(i => ({ x: 10, y: 118 + i * 51, w: 216, h: 48 }));
+  // 版面（單位為原版 320×432 畫面的像素）。凹陷格的框線上 3、下 3，文字一律放在扣掉框線的內側。
+  const TOP = 99, ATTR_STEP = 62, NODE_STEP = 55, TAB_STEP = 55;
+  const inner = b => [b.x + 3, b.y + 3, b.w - 6, b.h - 6];
+  const BOX = {
+    title: { x: 10, y: 7, w: 300, h: 23 },
+    level: { x: 10, y: 32, w: 56, h: 38 },
+    xp: { x: 70, y: 32, w: 148, h: 38 },
+    points: { x: 222, y: 32, w: 88, h: 38 },
+    auto: { x: 10, y: 73, w: 300, h: 21 },
+    hint: { x: 10, y: 349, w: 216, h: 24 }
+  };
+  const attrBoxes = i => {
+    const y = TOP + i * ATTR_STEP;
+    return { icon: { x: 10, y, w: 26, h: 26 }, name: { x: 39, y: y + 2, w: 187, h: 22 }, value: { x: 10, y: y + 29, w: 104, h: 22 }, count: { x: 117, y: y + 29, w: 47, h: 22 } };
+  };
+  const nodeBox = i => ({ x: 10, y: TOP + i * NODE_STEP, w: 216, h: 52 });
+  const BASE_BOXES = [BOX.title, BOX.level, BOX.xp, BOX.points, BOX.auto, { type: "close", x: 18, y: 385 }];
+  const ATTR_ROW_BOXES = [0, 1, 2, 3].flatMap(i => Object.values(attrBoxes(i))).concat([BOX.hint]);
+  const NODE_ROW_BOXES = [0, 1, 2, 3, 4].map(nodeBox);
   const CSS = paragonD2.BASE_CSS + `
 .pgc-root{position:absolute;inset:0;width:${W}px;height:${H}px;z-index:6;pointer-events:auto;background:#0b0907 no-repeat 0 0 / 100% 100%;overflow:hidden}
 .pgc-root.hidden{display:none!important}
-.pgc-picker{position:absolute;left:10px;top:94px;width:216px;height:278px;z-index:3;display:flex;flex-direction:column;gap:3px;padding:4px;background:#0c0a08;border-top:1px solid #96875c;border-left:1px solid #96875c;border-right:1px solid #3c3c3c;border-bottom:1px solid #3c3c3c}
+.pgc-picker{position:absolute;left:10px;top:${TOP}px;width:216px;height:274px;z-index:3;display:flex;flex-direction:column;gap:3px;padding:4px;background:#0c0a08;border-top:1px solid #96875c;border-left:1px solid #96875c;border-right:1px solid #3c3c3c;border-bottom:1px solid #3c3c3c}
 .pgc-picker-list{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:2px;padding-right:2px}
 .pgc-picker-list::-webkit-scrollbar{width:6px}
 .pgc-picker-list::-webkit-scrollbar-track{background:#090705}
 .pgc-picker-list::-webkit-scrollbar-thumb{background:#5a4c2a;border:1px solid #2b2214}
 .pgc-pick-grp{padding:2px 2px 1px;display:flex;align-items:center}
-.pgc-pick-row{all:unset;box-sizing:border-box;width:100%;min-height:30px;display:grid;grid-template-columns:24px 1fr;gap:4px;align-items:center;padding:2px 4px;cursor:pointer;background:#110e0b;border-top:1px solid #3a3222;border-left:1px solid #3a3222;border-right:1px solid #6b5a35;border-bottom:1px solid #6b5a35}
-.pgc-pick-row:hover:not([disabled]){background:#241e14}
-.pgc-pick-row.cur{background:#2d2415;border-color:#c7b377}
-.pgc-pick-row[disabled]{opacity:.4;cursor:default;pointer-events:none}
+.pgc-root .pgc-pick-row{all:unset;box-sizing:border-box;width:100%;min-height:30px;display:grid;grid-template-columns:24px 1fr;gap:4px;align-items:center;padding:2px 4px;cursor:pointer;background:#110e0b;border-top:1px solid #3a3222;border-left:1px solid #3a3222;border-right:1px solid #6b5a35;border-bottom:1px solid #6b5a35}
+.pgc-root .pgc-pick-row:hover:not([disabled]){background:#241e14}
+.pgc-root .pgc-pick-row.cur{background:#2d2415;border-color:#c7b377}
+.pgc-root .pgc-pick-row[disabled]{opacity:.4;cursor:default;pointer-events:none}
 .pgc-pick-ico{width:22px;height:22px;border:1px solid #6b5a35;background-color:#080604}
 .pgc-pick-foot{display:flex;justify-content:flex-end;gap:4px;height:24px;flex:none;position:relative}
 .pgc-pick-foot .pgd2-stone-btn{position:relative;left:auto!important;top:auto!important;height:24px;flex:1}
-.pgc-under99{position:absolute;left:10px;top:94px;width:216px;height:278px;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:12px;text-align:center}
-.pgc-bag-btn{z-index:5;position:absolute;left:14px;top:2px;width:68px;height:19px}
-.pgc-bag-btn.hidden{display:none!important}
-.pgc-slot-row{position:absolute;left:10px;width:216px;height:48px}
-.pgc-slot-hit{all:unset;box-sizing:border-box;position:absolute;left:0;top:0;width:154px;height:48px;cursor:pointer;display:block}
-.pgc-slot-hit[disabled]{cursor:default}
-.pgc-slot-hit:hover:not([disabled]){background:rgba(255,235,180,.06)}
+.pgc-under99{position:absolute;left:10px;top:${TOP}px;width:216px;height:274px;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:12px;text-align:center}
+.pgc-slot-row{position:absolute;left:10px;width:216px;height:52px}
+.pgc-root .pgc-slot-hit{all:unset;box-sizing:border-box;position:absolute;left:0;top:0;width:158px;height:52px;cursor:pointer;display:block}
+.pgc-root .pgc-slot-hit[disabled]{cursor:default;opacity:1!important}
+.pgc-root .pgc-slot-hit:hover:not([disabled]){background:rgba(255,235,180,.06)}
 `;
 
   function create(doc) {
-    let game = null, invPanel = null, charScreen = null, root = null, bagBtn = null;
+    let game = null, invPanel = null, charScreen = null, root = null;
     let assets = null, loading = false, artFailed = false, styleEl = null;
     let mode = "bag", tab = 0, picking = -1, model = null, callbacks = null;
     let observer = null, bodyObserver = null, stops = [], refs = null;
@@ -80,26 +77,12 @@ const paragonCharPanel = (() => {
       if (isPortrait && (dataTab === "stats" || dataTab === "tree")) return true;
       return false;
     }
-    function isBagBtnAllowed() {
-      if (!charScreen || !invPanel || artFailed || !assets?.ok) return false;
-      if (charScreen.classList?.contains("hidden")) return false;
-      for (const cls of BLOCK_CLASSES) if (charScreen.classList?.contains(cls)) return false;
-      if (doc.body?.classList?.contains("holding")) return false;
-      const isPortrait = doc.documentElement?.classList?.contains("portrait");
-      const dataTab = charScreen.getAttribute?.("data-tab") || "";
-      if (isPortrait && (dataTab === "stats" || dataTab === "tree")) return false;
-      return true;
-    }
     function syncVisibility() {
       const blocked = isCharBlocked();
       const showParagon = Boolean(root && assets?.ok && !artFailed && mode === "paragon" && !blocked);
       if (root) {
         root.classList?.toggle?.("hidden", !showParagon);
         if (!showParagon && game) paragonD2.hideHover(game);
-      }
-      if (bagBtn) {
-        const showBagBtn = Boolean(mode === "bag" && isBagBtnAllowed());
-        bagBtn.classList?.toggle?.("hidden", !showBagBtn);
       }
     }
     function setText(el, text, font, color, maxW) { paragonD2.setText(el, doc, game, text, font, color, maxW); }
@@ -116,40 +99,27 @@ const paragonCharPanel = (() => {
       paragonD2.applyVars(root, assets);
       slabAttrUrl = paragonD2.composeSlab(doc, assets.imgs, W, H, BASE_BOXES.concat(ATTR_ROW_BOXES), "char-attr");
       slabNodeUrl = paragonD2.composeSlab(doc, assets.imgs, W, H, BASE_BOXES.concat(NODE_ROW_BOXES), "char-node");
-      tabUrl = paragonD2.tabCssUrl(doc, assets.imgs, 78, 54);
+      tabUrl = paragonD2.tabCssUrl(doc, assets.imgs, 78, 53);
       root.replaceChildren();
       const r = refs = { tabs: [], rows: [], slots: [] };
       const t = model.text;
 
-      // 頂列（對齊左側 stats.png y=8..28）
-      r.title = makeEl("div", "pgd2-abs pgd2-center", [14, 9, 165, 18], root);
-      r.toBag = paragonD2.makeStoneBtn(doc, game, assets, [192, 8, 118, 20], t.bag || "背包", () => {
-        setMode("bag");
-        callbacks?.onSwitchMode?.("bag");
-      }, { id: "char:toBag", font: "font8", color: "gold", hover: () => [{ text: t.bagTip || t.bag || "背包", color: "white" }] });
-      root.append(r.toBag);
-
-      // 第二列（對齊左側 stats.png y=31..68）
-      r.lvLbl = makeEl("div", "pgd2-abs pgd2-center", [12, 33, 52, 13], root);
-      r.lvVal = makeEl("div", "pgd2-abs pgd2-center", [12, 47, 52, 19], root);
-      r.xpPct = makeEl("div", "pgd2-abs pgd2-center", [74, 33, 140, 14], root);
-      const bar = paragonD2.makeBlueBar(doc, 76, 50, 136, 12);
+      r.title = makeEl("div", "pgd2-abs pgd2-center", inner(BOX.title), root);
+      const half = (b, at) => { const [x, y, w, h] = inner(b), top = Math.floor(h / 2); return at ? [x, y + top, w, h - top] : [x, y, w, top]; };
+      r.lvLbl = makeEl("div", "pgd2-abs pgd2-center", half(BOX.level, 0), root);
+      r.lvVal = makeEl("div", "pgd2-abs pgd2-center", half(BOX.level, 1), root);
+      r.xpPct = makeEl("div", "pgd2-abs pgd2-center", half(BOX.xp, 0), root);
+      const bar = paragonD2.makeBlueBar(doc, BOX.xp.x + 6, BOX.xp.y + 20, BOX.xp.w - 12, 12);
       r.xpFill = bar.fill;
       root.append(bar.wrap);
       r.xpWrap = bar.wrap;
-      r.ptsLbl = makeEl("div", "pgd2-abs pgd2-center", [224, 33, 84, 13], root);
-      r.ptsVal = makeEl("div", "pgd2-abs pgd2-center", [224, 47, 84, 19], root);
-
-      // 每級自動 MF/GF（y=72..89）
-      r.auto = makeEl("div", "pgd2-abs pgd2-center", [14, 73, 292, 15], root);
-
-      // 分頁標題列（y=94..114）
-      r.subHead = makeEl("div", "pgd2-abs pgd2-left", [16, 95, 132, 18], root);
-      r.subLeft = makeEl("div", "pgd2-abs pgd2-right", [148, 95, 72, 18], root);
+      r.ptsLbl = makeEl("div", "pgd2-abs pgd2-center", half(BOX.points, 0), root);
+      r.ptsVal = makeEl("div", "pgd2-abs pgd2-center", half(BOX.points, 1), root);
+      r.auto = makeEl("div", "pgd2-abs pgd2-center", inner(BOX.auto), root);
 
       // 右側五個石頭分頁（仿 skilltabs-pal.png，x=232, w=78）
       for (let i = 0; i < 5; i++) {
-        const tb = makeEl("button", "pgd2-tab", [232, 94 + i * 56, 78, 54], root);
+        const tb = makeEl("button", "pgd2-tab", [232, TOP + i * TAB_STEP, 78, 53], root);
         tb.type = "button";
         tb.dataset.paragonFocus = `char:tab:${i}`;
         if (tabUrl) tb.style.backgroundImage = `url("${tabUrl}")`;
@@ -168,13 +138,14 @@ const paragonCharPanel = (() => {
       // 四列屬性區
       r.attrArea = makeEl("div", "pgd2-abs", [0, 0, 230, 380], root);
       for (let i = 0; i < 4; i++) {
-        const y = 122 + i * 54;
-        const ico = makeEl("div", "pgd2-ico", [12, y + 2, 20, 20], r.attrArea);
-        const name = makeEl("div", "pgd2-abs pgd2-left", [41, y + 3, 180, 18], r.attrArea);
-        const val = makeEl("div", "pgd2-abs pgd2-center", [13, y + 28, 98, 18], r.attrArea);
-        const cnt = makeEl("div", "pgd2-abs pgd2-center", [120, y + 28, 42, 18], r.attrArea);
-        const minus = paragonD2.makeMinusBtn(doc, assets, [168, y + 25, 24, 24], `char:minus:${i}`, "", n => callbacks?.change?.(tab, i, -n), () => !!root, view);
-        const plus = paragonD2.makePlusBtn(doc, assets, [196, y + 25, 24, 24], `char:plus:${i}`, "", n => callbacks?.change?.(tab, i, n), () => !!root, view);
+        const at = attrBoxes(i), by = at.value.y - 1;
+        const ico = makeEl("div", "pgd2-ico", [at.icon.x + 3, at.icon.y + 3, 20, 20], r.attrArea);
+        const [nx, ny, nw, nh] = inner(at.name);
+        const name = makeEl("div", "pgd2-abs pgd2-left", [nx + 3, ny, nw - 3, nh], r.attrArea);
+        const val = makeEl("div", "pgd2-abs pgd2-center", inner(at.value), r.attrArea);
+        const cnt = makeEl("div", "pgd2-abs pgd2-center", inner(at.count), r.attrArea);
+        const minus = paragonD2.makeMinusBtn(doc, assets, [172, by, 24, 24], `char:minus:${i}`, "", n => callbacks?.change?.(tab, i, -n), () => !!root, view);
+        const plus = paragonD2.makePlusBtn(doc, assets, [201, by, 24, 24], `char:plus:${i}`, "", n => callbacks?.change?.(tab, i, n), () => !!root, view);
         stops.push(minus.stop, plus.stop);
         r.attrArea.append(minus.el, plus.el);
         const rowRef = { ico, name, val, cnt, minus: minus.el, plus: plus.el };
@@ -187,21 +158,21 @@ const paragonCharPanel = (() => {
         });
         r.rows.push(rowRef);
       }
-      r.hintBox = makeEl("div", "pgd2-abs pgd2-center", [14, 344, 208, 26], r.attrArea);
+      r.hintBox = makeEl("div", "pgd2-abs pgd2-center", inner(BOX.hint), r.attrArea);
 
       // 五格傳奇節點區
       r.nodeArea = makeEl("div", "pgd2-abs", [0, 0, 230, 380], root);
       for (let i = 0; i < 5; i++) {
-        const row = makeEl("div", "pgc-slot-row", [10, 118 + i * 51, 216, 48], r.nodeArea);
-        const hit = makeEl("button", "pgc-slot-hit", [0, 0, 158, 48], row);
+        const row = makeEl("div", "pgc-slot-row", [10, TOP + i * NODE_STEP, 216, 52], r.nodeArea);
+        const hit = makeEl("button", "pgc-slot-hit", [0, 0, 158, 52], row);
         hit.type = "button";
         hit.dataset.paragonFocus = `char:slot:${i}`;
-        const ico = makeEl("div", "pgd2-ico", [5, 9, 30, 30], hit);
+        const ico = makeEl("div", "pgd2-ico", [6, 11, 30, 30], hit);
         const badge = makeEl("div", "pgd2-rank-badge", undefined, ico);
-        const name = makeEl("div", "pgd2-abs pgd2-left", [40, 6, 114, 16], hit);
-        const info = makeEl("div", "pgd2-abs pgd2-left", [40, 24, 114, 18], hit);
-        const minus = paragonD2.makeMinusBtn(doc, assets, [160, 13, 22, 22], `char:nminus:${i}`, "", n => callbacks?.rank?.(i, -n), () => !!root, view);
-        const plus = paragonD2.makePlusBtn(doc, assets, [186, 13, 22, 22], `char:nplus:${i}`, "", n => callbacks?.rank?.(i, n), () => !!root, view);
+        const name = makeEl("div", "pgd2-abs pgd2-left", [41, 7, 115, 18], hit);
+        const info = makeEl("div", "pgd2-abs pgd2-left", [41, 27, 115, 18], hit);
+        const minus = paragonD2.makeMinusBtn(doc, assets, [161, 15, 22, 22], `char:nminus:${i}`, "", n => callbacks?.rank?.(i, -n), () => !!root, view);
+        const plus = paragonD2.makePlusBtn(doc, assets, [187, 15, 22, 22], `char:nplus:${i}`, "", n => callbacks?.rank?.(i, n), () => !!root, view);
         stops.push(minus.stop, plus.stop);
         row.append(minus.el, plus.el);
         hit.addEventListener("click", () => {
@@ -245,15 +216,6 @@ const paragonCharPanel = (() => {
       r.avgBtn = paragonD2.makeStoneBtn(doc, game, assets, [58, 386, 122, 30], t.average, () => callbacks?.average?.(), { id: "char:avg", font: "font8", color: "white" });
       r.expBtn = paragonD2.makeStoneBtn(doc, game, assets, [186, 386, 124, 30], t.expand || "展開", () => callbacks?.expand?.(), { id: "char:expand", font: "font8", color: "gold" });
       root.append(r.closeBtn, r.avgBtn, r.expBtn);
-
-      // 背包模式下的「巔峰」返回鈕（位於 inventory.png 左上角武器頁籤上方空白石板）
-      if (!bagBtn && invPanel) {
-        bagBtn = paragonD2.makeStoneBtn(doc, game, assets, [14, 2, 68, 19], t.short || "巔峰", () => {
-          setMode("paragon");
-          callbacks?.onSwitchMode?.("paragon");
-        }, { id: "char:toParagon", cls: "pgc-bag-btn", font: "font8", color: "gold", hover: () => [{ text: t.title, color: "gold" }] });
-        invPanel.append(bagBtn);
-      }
     }
     function renderPicker() {
       const r = refs, m = model, t = m.text;
@@ -324,8 +286,7 @@ const paragonCharPanel = (() => {
       if (bg && root.style.backgroundImage !== `url("${bg}")`) root.style.backgroundImage = `url("${bg}")`;
 
       // 標題列與等級／經驗／剩餘點數
-      setText(r.title, t.title, "font16", "gold", 158);
-      paragonD2.setText(r.toBag, doc, game, t.bag || "背包", "font8", "gold", 108);
+      setText(r.title, t.title, "font16", "gold", 290);
       setText(r.lvLbl, t.levelShort || "等級", "font8", "white", 50);
       setText(r.lvVal, String(m.level), "font16", "gold", 50);
       setText(r.xpPct, m.under99 ? (t.under99Short || "Lv.99") : `${Math.floor(m.percent)}%`, "font8", m.under99 ? "grey" : "white", 138);
@@ -337,12 +298,13 @@ const paragonCharPanel = (() => {
 
       // 右側五個石頭分頁
       const tabNames = m.columns.map(c => c.name).concat([t.nodesShort || t.nodes]);
-      const tabLefts = m.columns.map(c => c.left).concat([m.nodeLeft]);
       r.tabs.forEach((tb, i) => {
         tb.el.className = "pgd2-tab" + (tab === i ? " on" : "");
         setText(tb.lbl, tabNames[i], "font8", tab === i ? "gold" : "white", 70);
-        const left = tabLefts[i];
-        setText(tb.badge, left > 0 ? `+${left}` : "0", "font8", left > 0 ? "green" : "grey", 70);
+        // 點數是四類共用，分頁上不標各類剩餘；節點階級是另外算的，有得升才標
+        const up = i === 4 && m.nodeLeft > 0;
+        tb.badge.style.display = up ? "" : "none";
+        if (up) setText(tb.badge, `+${m.nodeLeft}`, "font8", "green", 70);
       });
 
       // 未滿 99 級
@@ -365,8 +327,6 @@ const paragonCharPanel = (() => {
       if (isNodeTab) {
         r.attrArea.style.display = "none";
         r.nodeArea.style.display = "block";
-        setText(r.subHead, t.nodes, "font8", "gold", 128);
-        setText(r.subLeft, ro ? (t.readonlyShort || "唯讀") : m.nodeLeftText, "font8", ro ? "red" : m.nodeLeft > 0 ? "green" : "grey", 76);
         m.nodes.forEach((n, i) => {
           const s = r.slots[i];
           s.hit.disabled = ro || n.state === "locked";
@@ -383,8 +343,9 @@ const paragonCharPanel = (() => {
           }
           const nameColor = n.state === "set" ? (n.inactive ? "grey" : (paragonD2.CAT_TEXT_COLOR[n.cat] || "gold")) : n.state === "empty" ? "green" : "white";
           setText(s.name, n.name || `${n.at}`, "font8", nameColor, 112);
-          const shortInfo = n.state === "set" ? (n.rank > 0 ? `${n.rank}/5 · ${n.info}` : n.info) : n.info;
+          const shortInfo = n.state === "set" ? (n.info) : n.info;
           setText(s.info, shortInfo, "font8", n.state === "set" && n.rank > 0 ? "blue" : n.state === "locked" ? "grey" : "white", 112);
+          s.minus.style.display = s.plus.style.display = n.state === "set" ? "" : "none";
           s.minus.disabled = ro || !n.rank;
           s.plus.disabled = ro || !n.canAdd;
           s.minus.title = ro ? t.readonlyHint : t.stepHint;
@@ -396,8 +357,6 @@ const paragonCharPanel = (() => {
         r.picker.style.display = "none";
         r.attrArea.style.display = "block";
         const col = m.columns[tab] || m.columns[0];
-        setText(r.subHead, col.name, "font8", "gold", 128);
-        setText(r.subLeft, col.leftText, "font8", col.left > 0 ? "green" : "grey", 76);
         col.rows.forEach((row, i) => {
           const q = r.rows[i];
           paragonD2.applySkillIcon(q.ico, row.icon, 18);
@@ -413,7 +372,6 @@ const paragonCharPanel = (() => {
         });
         setText(r.hintBox, ro ? t.readonlyHint : (t.compactHint || t.stepHint), "font8", ro ? "red" : "grey", 204);
       }
-      if (bagBtn) paragonD2.setText(bagBtn, doc, game, t.short || "巔峰", "font8", "gold", 60);
     }
     function ensureMounted(g) {
       game = g;
@@ -472,8 +430,7 @@ const paragonCharPanel = (() => {
       paragonD2.hideHover(game);
       disconnectObservers();
       try { root?.remove(); } catch {}
-      try { bagBtn?.remove(); } catch {}
-      root = bagBtn = refs = null;
+      root = refs = null;
       charScreen = invPanel = null;
       picking = -1;
     }

@@ -2,7 +2,7 @@
   "schema": 1,
   "specVersion": "0.2.0",
   "id": "community.party",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "authors": [
     "Community"
   ],
@@ -30,7 +30,7 @@
       "隊伍的加成會互相影響：聖騎士和傭兵的靈氣、德魯伊的靈魂照到附近的人，戰嘯分給喊的當下在附近的人。弓手的心靈視野（內視）、戰鬥怒吼這類讓怪物多受傷害的效果，全隊都吃得到。同一種只取最強的，不同種可以同時有。",
       "怪物會像《暗黑破壞神 2》多人遊戲一樣變強：每多一名隊友，血量多 50%，傷害多約 6%，數量多 10%。獎勵也照原版變多：每多一人經驗多 50%，裝備和金幣三人約 2 倍、八人約 2.6 倍。沒帶人就全部恢復，數值都能在設定調整。",
       "隊友三不五時會說話：會互虧、鬥嘴，倒地被吐槽，還會抱怨你都不幫他換裝備。可以調整頻率或關閉。",
-      "在營地時，其他角色和他們的傭兵會在你附近走動，也會站在倉庫或傳送點旁。點他們一樣可以切換角色。",
+      "在營地時，其他角色和他們的傭兵會在你附近走動，點他們可切換角色。自動地圖標示隊友（綠色十字加名字，倒地變紅留在屍體位置）、營地角色與傭兵（小號藍色十字），可在設定開關。",
       "你和其他角色得到的經驗、等級、裝備和金幣都會存檔，關掉 mod 後可以用原版接著玩。"
     ],
     "en": [
@@ -44,7 +44,7 @@
       "Buffs are shared: auras, Druid spirits, shouts and marks such as Inner Sight, from players and mercenaries alike, count for everyone nearby. Only the strongest of a kind applies.",
       "Monsters scale like Diablo II multiplayer: each teammate adds 50% life, 6% damage and 10% more monsters. Rewards grow too: 50% more experience each, and 2x loot for three or 2.6x for eight.",
       "Teammates talk now and then. They tease each other, mock whoever falls and complain that you never upgrade their gear. You can change how often or turn it off.",
-      "In camp your other characters and their mercenaries wander around near you and stop by the stash or waypoint. Click one to switch to it as usual.",
+      "In camp other heroes wander nearby; click to switch. The automap marks teammates (green, red if down), camp heroes and mercs (small blue cross), toggleable in settings.",
       "Invite a clone with your gear, skills and mercenary. It levels with you but is not saved separately; your progress saves normally."
     ]
   },
@@ -83,6 +83,18 @@
       "names": {
         "zh-TW": "營地裡的角色會走動",
         "en": "Characters walk around camp"
+      }
+    },
+    {
+      "key": "automapParty",
+      "type": "boolean",
+      "default": true,
+      "names": {
+        "zh-TW": "自動地圖顯示隊友",
+        "zh-CN": "自动地图显示队友",
+        "ja": "オートマップに仲間を表示",
+        "ko": "자동 지도에 파티원 표시",
+        "en": "Show teammates on automap"
       }
     },
     {
