@@ -1248,6 +1248,23 @@ const actorsLib = (() => {
       return null;
     }
 
+    /** 從 from 走得到的附近格子（一次填滿）。逐點找路在牆多的營地會重複撞牆，一進營地就卡超過時間上限。 */
+    function reachable(walk, from, rx, ry) {
+      const I = Math.floor(rx / CELL_X), J = Math.floor(ry / CELL_Y), seen = new Set(["0,0"]), queue = [[0, 0]], out = [];
+      for (let k = 0; k < queue.length; k++) {
+        const [i, j] = queue[k], x = from.x + i * CELL_X, y = from.y + j * CELL_Y;
+        if (k) out.push({ x, y });
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const a = i + di, b = j + dj, key = a + "," + b;
+          if (Math.abs(a) > I || Math.abs(b) > J || seen.has(key)) continue;
+          if (!walk(from.x + a * CELL_X, from.y + b * CELL_Y) || !walk(x + di * CELL_X / 2, y + dj * CELL_Y / 2)) continue;
+          seen.add(key); queue.push([a, b]);
+        }
+      }
+      return out;
+    }
+    const pickSpot = (spots, from, ok) => { for (let n = 0; n < 40 && spots.length; n++) { const p = spots[Math.floor(Math.random() * spots.length)], d = hypot(p.x - from.x, (p.y - from.y) / 0.55); if (d >= 150 && ok(p)) return p; } return null; };
+
     // ── 營地：讓站在營火旁的其他角色走動 ──
     function startCamp(opts = {}) {
       const g = getGame();
@@ -1261,14 +1278,12 @@ const actorsLib = (() => {
       }
       // 營火離傳送點很遠：一進營地就讓他們散在玩家附近，不必等他們走過來
       const me = g.world.player, taken = [], walk = (x, y) => !view.canWalk || view.canWalk(x, y);
+      const free = reachable(walk, me, 420, 231); // 牆的另一側也算「可以站」，所以只挑走得到的
       for (const c of list) {
-        for (let n = 0; n < 40; n++) {
-          const a = Math.random() * Math.PI * 2, d = 150 + Math.random() * 270, x = me.x + Math.cos(a) * d, y = me.y + Math.sin(a) * d * 0.55;
-          if (!walk(x, y) || taken.some((t) => hypot(t.x - x, t.y - y) < 70) || !route(walk, me, { x, y })) continue; // 牆的另一側也算「可以站」，要確認走得到
-          taken.push({ x, y }); placeCamper(c, x, y); c.h.fire = { x: me.x, y: me.y };
-          if (c.ob) { c.ob.x = -1e7; c.ob.y = -1e7; }
-          break;
-        }
+        const p = pickSpot(free, me, (q) => !taken.some((t) => hypot(t.x - q.x, t.y - q.y) < 70));
+        if (!p) continue;
+        taken.push(p); placeCamper(c, p.x, p.y); c.h.fire = { x: me.x, y: me.y };
+        if (c.ob) { c.ob.x = -1e7; c.ob.y = -1e7; }
       }
       campers = { camp, list, mercs: [], hook: access.wrap(g, "updateCamp", (original) => function (dt) { const r = original.call(this, dt); try { stepCamp(this, dt); } catch (e) { emit("error", "營地角色更新失敗：" + (e?.message || e)); stopCamp(); } return r; }) };
       if (!campers.hook) { campers = null; return false; }
@@ -1349,9 +1364,9 @@ const actorsLib = (() => {
           const path = route(walk, h, { x, y });
           if (path) { c.goal = { x, y, base }; c.path = path; c.stuck = c.slow = c.lost = 0; c.best = Infinity; }
           else {
-            c.wait = 0.4;
+            c.wait = Math.min(1.6, 0.4 * (1 + (c.lost || 0) / 2)); // 一直走不到就隔久一點再試
             // 怎麼選都走不到，代表人被關在牆裡：放回玩家附近走得到的地方
-            if ((c.lost = (c.lost || 0) + 1) >= 12) for (let n = 0; n < 40; n++) { const b = Math.random() * Math.PI * 2, spot = { x: me.x + Math.cos(b) * 170, y: me.y + Math.sin(b) * 95 }; if (route(walk, me, spot)) { placeCamper(c, spot.x, spot.y); c.lost = 0; break; } }
+            if ((c.lost = (c.lost || 0) + 1) >= 8) { c.lost = 0; const spot = pickSpot(reachable(walk, me, 260, 143), me, () => true); if (spot) placeCamper(c, spot.x, spot.y); }
           }
           continue;
         }

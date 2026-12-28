@@ -56,10 +56,357 @@ function bossLabel(api, monster, fallback) {
 }
 
 const HOLD_ACT_SEC = 30;
+const CHAMBER_AREA = Object.freeze({ name: "Worldstone Chamber", floor: "worldstone-keep", scenery: "keep" });
+const CHAMBER_ACT = 4; // 第 5 章（0-indexed），只給佈景／燈光／環境音用，不改 world.act
+const CHAMBER_FALLBACK_LIGHT = (105 << 16) | (105 << 8) | 105; // 同 Pk() 對 worldstone chamber 的計算結果
 const WHY = { clear: ["通關", "通关", "Cleared"], dead: ["陣亡", "阵亡", "Defeated"], left: ["離開", "离开", "Left"], worldChanged: ["換局", "换局", "New run"], cleanup: ["停用", "停用", "Turned off"], unload: ["停用", "停用", "Turned off"] };
 const title = (api) => tr(api, "頭目連戰", "头目连战", "Boss Rush");
 
 let state = null;
+const activeWorlds = new WeakSet();
+let audioModPromise = null;
+let audioMod = null;
+let hookedGame = null;
+let hooksInstalled = false;
+
+function makeChamberStretch() {
+  return { area: { name: CHAMBER_AREA.name, floor: CHAMBER_AREA.floor, scenery: CHAMBER_AREA.scenery }, start: 0, end: Infinity, act: CHAMBER_ACT, index: 0 };
+}
+
+function gameRaw(api) {
+  try { return api?.game?.raw?.() || null; } catch { return null; }
+}
+
+function isOwnWorld(world) {
+  return !!(world && state && activeWorlds.has(world));
+}
+
+function loadAudioMod(api) {
+  if (audioMod) return Promise.resolve(audioMod);
+  if (audioModPromise) return audioModPromise;
+  if (typeof api?.game?.source !== "function" || typeof api?.game?.importModule !== "function") return Promise.resolve(null);
+  audioModPromise = api.game.source().then(async (src) => {
+    const text = String(src?.text || "");
+    const imports = [...text.matchAll(/import\s*\{([^}]*)\}\s*from\s*["'](\.\/[^"']+\.js)["']/g)];
+    // 優先從 Game-*.js 匯入的 itemArt 模組找 z_（音樂）與 R_（環境音），不寫死雜湊檔名
+    imports.sort((a, b) => (/itemArt/.test(b[2]) ? 1 : 0) - (/itemArt/.test(a[2]) ? 1 : 0));
+    for (const m of imports) {
+      if (!/\bz_\b/.test(m[1]) && !/\bR_\b/.test(m[1]) && !/itemArt/.test(m[2])) continue;
+      try {
+        const mod = await api.game.importModule(m[2]);
+        if (typeof mod?.z_ === "function" || typeof mod?.R_ === "function") {
+          audioMod = { playMusic: typeof mod.z_ === "function" ? mod.z_ : null, setAmbience: typeof mod.R_ === "function" ? mod.R_ : null };
+          return audioMod;
+        }
+      } catch {}
+    }
+    return null;
+  }).catch(() => { audioModPromise = null; return null; });
+  return audioModPromise;
+}
+
+function playChamberAudio(api, world, worldId) {
+  return loadAudioMod(api).then((audio) => {
+    if (!audio || !state || !state.active || state.worldId !== worldId) return false;
+    const g = gameRaw(api);
+    if (!g || g.camp || g.world !== world) return false;
+    try { audio.playMusic?.("act5"); } catch {}
+    try { audio.setAmbience?.(CHAMBER_AREA.name, CHAMBER_ACT); } catch {}
+    return true;
+  }).catch(() => false);
+}
+
+function restoreAudio(api, act) {
+  const audio = audioMod;
+  if (!audio) return;
+  const g = gameRaw(api);
+  if (!g || g.camp) return;
+  try { audio.setAmbience?.(null); } catch {}
+  try {
+    const n = Number.isInteger(act) ? Math.max(0, Math.min(4, act)) : 0;
+    audio.playMusic?.(`act${n + 1}`);
+  } catch {}
+}
+
+function chamberLightFn(g) {
+  const lights = g?.scenery?.areaLights;
+  const key = CHAMBER_AREA.name.toLowerCase();
+  const entry = Array.isArray(lights) ? (lights[CHAMBER_ACT]?.[key] ?? lights.find((e) => e?.[key])?.[key]) : null;
+  if (!entry) return () => CHAMBER_FALLBACK_LIGHT;
+  const intensity = Math.max(Number(entry.intensity) || 0, 105);
+  const ch = (v) => Math.round((Number(v) || 0) * intensity / 255);
+  const color = (ch(entry.red) << 16) | (ch(entry.green) << 8) | ch(entry.blue);
+  return () => color;
+}
+
+function callSceneryWithAct(scenery, method, world, setName, act) {
+  if (typeof scenery?.[method] !== "function") return null;
+  const prevAct = world.act;
+  let changed = false;
+  if (prevAct !== act) {
+    try { world.act = act; changed = true; } catch {}
+  }
+  try {
+    return scenery[method](world, setName);
+  } finally {
+    if (changed) { try { world.act = prevAct; } catch {} }
+  }
+}
+
+function floorNameOf(g, area) {
+  try {
+    if (typeof g.floorOf === "function") return g.floorOf(area);
+  } catch {}
+  return area.floor;
+}
+
+function captureBackup(g) {
+  return {
+    world: g.world,
+    act: g.world?.act ?? 0,
+    terrain: g.terrain ?? null,
+    here: g.director?.here ?? null,
+    floor: g.ground?.area ?? null,
+    sceneryName: g.scenery?.setName ?? null,
+    lightTarget: g.lighting?.target ?? null,
+    applied: false,
+  };
+}
+
+function restoreChamber(api, backup, { restoreSound = true } = {}) {
+  if (!backup) return;
+  const g = gameRaw(api);
+  if (!g || g.camp || g.world !== backup.world) return;
+  if (!backup.applied) return;
+  backup.applied = false;
+  try { g.terrain = backup.terrain; } catch {}
+  try { if (g.director) g.director.here = backup.here; } catch {}
+  try { if (backup.floor && typeof g.ground?.setArea === "function") g.ground.setArea(backup.floor); } catch {}
+  try {
+    if (backup.sceneryName !== undefined && typeof g.scenery?.reset === "function") {
+      // 遊戲的 scenery.reset() 不會先銷毀舊圖層精靈，須先 clear() 避免貼圖卸載後出現黑塊與 addressModeU 錯誤
+      try { g.scenery.clear?.(); } catch {}
+      callSceneryWithAct(g.scenery, "reset", backup.world, backup.sceneryName, backup.act);
+    }
+  } catch {}
+  try {
+    if (typeof g.lighting?.enter === "function") {
+      if (typeof backup.lightTarget === "function") g.lighting.enter(backup.lightTarget, true);
+      else if (backup.terrain?.here && typeof g.lightArea === "function") g.lightArea(backup.terrain.here, true);
+      else g.lighting.target = backup.lightTarget;
+    }
+  } catch {}
+  try { if (typeof g.automap?.reset === "function") g.automap.reset(backup.world); } catch {}
+  if (restoreSound) restoreAudio(api, backup.act);
+}
+
+function hideActCard(g) {
+  const root = g?.actCard?.root;
+  if (!root || root.classList?.contains?.("hidden")) return;
+  try {
+    root.classList?.add?.("hidden");
+    g.actCard.onHidden?.();
+  } catch {}
+}
+
+function clearActorFromObstacles(g, actor, radiusFallback = 16) {
+  if (!actor || !Number.isFinite(actor.x) || !Number.isFinite(actor.y)) return false;
+  const w = g?.world, sc = g?.scenery;
+  if (!w || !sc) return false;
+  const r = Number.isFinite(actor.radius) && actor.radius > 0 ? actor.radius : radiusFallback;
+  const blockedByProps = typeof sc.blocked === "function" ? sc.blocked(actor.x, actor.y, r, true) : false;
+  const hitObstacle = Array.isArray(sc.obstacles) && sc.obstacles.some((o) => o?.kind && Math.hypot(actor.x - o.x, (actor.y - o.y) * 2) < (o.kind.block || 0) + r);
+  if (!blockedByProps && !hitObstacle) return false;
+  const ref = actor === w.player ? null : w.player;
+  let spot = null;
+  try {
+    if (typeof w.clearOfProps === "function") spot = w.clearOfProps(actor.x, actor.y, r, ref);
+    else if (typeof sc.reachableSpot === "function" && ref) spot = sc.reachableSpot(actor.x, actor.y, ref, r);
+    else if (typeof sc.openSpot === "function") spot = sc.openSpot(actor.x, actor.y, r);
+  } catch {}
+  if (spot && Number.isFinite(spot.x) && Number.isFinite(spot.y)) {
+    actor.x = spot.x; actor.y = spot.y;
+    try { actor.sprite?.position?.set?.(spot.x, spot.y); if (actor.sprite) actor.sprite.zIndex = spot.y; } catch {}
+    return true;
+  }
+  return false;
+}
+
+function installGameHooks(api) {
+  const g = gameRaw(api);
+  if (!g || typeof api?.game?.wrap !== "function") return false;
+  if (hooksInstalled && hookedGame === g) return true;
+  hookedGame = g;
+  hooksInstalled = true;
+
+  if (typeof g.updateTerrain === "function") {
+    api.game.wrap(g, "updateTerrain", (orig) => function (...args) {
+      if (isOwnWorld(this?.world) && state?.chamberApplied) return undefined;
+      return orig.apply(this, args);
+    });
+  }
+  if (typeof g.introduceAct === "function") {
+    api.game.wrap(g, "introduceAct", (orig) => function (...args) {
+      if (isOwnWorld(this?.world) && state?.chamberApplied) {
+        if (state.active) {
+          hideActCard(this);
+          playChamberAudio(api, this.world, state.worldId);
+          try { this.hud?.banner?.(CHAMBER_AREA.name, "normal", { key: "area" }); } catch {}
+        }
+        return undefined;
+      }
+      return orig.apply(this, args);
+    });
+  }
+  if (typeof g.enterAct === "function") {
+    api.game.wrap(g, "enterAct", (orig) => function (...args) {
+      const res = orig.apply(this, args);
+      if (isOwnWorld(this?.world) && state?.chamberApplied) {
+        const stretch = makeChamberStretch();
+        this.terrain = { stretch, here: stretch, border: null };
+        if (this.director) this.director.here = { name: stretch.area.name, end: stretch.end };
+        try { this.lighting?.enter?.(chamberLightFn(this), true); } catch {}
+        return stretch;
+      }
+      return res;
+    });
+  }
+  return true;
+}
+
+function finalizeChamber(g, api, mine, world, worldId, backup) {
+  if (!state || state !== mine || !mine.active || mine.worldId !== worldId || g.world !== world || g.camp) return false;
+  const floor = floorNameOf(g, CHAMBER_AREA);
+  if (floor !== CHAMBER_AREA.floor) {
+    mine.chamberFailed = true;
+    api.log.warn(tr(api, "世界之石大殿地面素材載入失敗，維持原本的地圖", "世界之石大殿地面素材载入失败，维持原本的地图", "Worldstone Chamber floor failed to load; keeping the original map"));
+    return false;
+  }
+  // 檢查非 lockstep 模式下地面是否真的載入成功
+  if ("shown" in g.ground && (g.ground.floors ? g.ground.shown !== CHAMBER_AREA.floor : g.ground.shown && g.ground.shown !== CHAMBER_AREA.floor)) {
+    mine.chamberFailed = true;
+    restoreChamber(api, backup);
+    api.log.warn(tr(api, "世界之石大殿地面素材載入失敗，維持原本的地圖", "世界之石大殿地面素材载入失败，维持原本的地图", "Worldstone Chamber floor failed to load; keeping the original map"));
+    return false;
+  }
+  if ("set" in g.scenery && g.scenery.assets && g.scenery.set === null) {
+    mine.chamberFailed = true;
+    restoreChamber(api, backup);
+    api.log.warn(tr(api, "世界之石大殿佈景素材載入失敗，維持原本的地圖", "世界之石大殿布景素材载入失败，维持原本的地图", "Worldstone Chamber scenery failed to load; keeping the original map"));
+    return false;
+  }
+  const stretch = makeChamberStretch();
+  g.terrain = { stretch, here: stretch, border: null };
+  if (g.director) g.director.here = { name: CHAMBER_AREA.name, end: Infinity };
+  try { g.lighting?.enter?.(chamberLightFn(g), true); } catch {}
+  try { if (typeof g.automap?.reset === "function") g.automap.reset(world); } catch {}
+  hideActCard(g);
+  try { g.hud?.banner?.(CHAMBER_AREA.name, "normal", { key: "area" }); } catch {}
+  backup.applied = true;
+  mine.chamberApplied = true;
+  mine.chamberLoading = false;
+  mine.chamberBackup = backup;
+  mine.spawnCleared = false;
+  playChamberAudio(api, world, worldId);
+  return true;
+}
+
+function applyChamber(ctx, api) {
+  if (!state || !state.active || state.chamberApplied || state.chamberLoading || state.chamberFailed) return;
+  const g = gameRaw(api);
+  if (!g || g.camp || !g.world || !g.ground || !g.scenery) return;
+  if (typeof g.ground.setArea !== "function" || (typeof g.scenery.reset !== "function" && typeof g.scenery.setAct !== "function")) return;
+
+  installGameHooks(api);
+  const world = g.world, worldId = state.worldId, mine = state;
+  activeWorlds.add(world);
+
+  // 先檢查素材清單是否存在；不存在就直接保留原本的地圖
+  if (typeof g.ground.has === "function" && !g.ground.has(CHAMBER_AREA.floor)) {
+    mine.chamberFailed = true;
+    api.log.warn(tr(api, "找不到世界之石大殿地面素材，維持原本的地圖", "找不到世界之石大殿地面素材，维持原本的地图", "Worldstone Chamber floor asset missing; keeping the original map"));
+    return;
+  }
+  if (g.ground.floors?.manifest && !g.ground.floors.manifest[CHAMBER_AREA.floor]) {
+    mine.chamberFailed = true;
+    api.log.warn(tr(api, "找不到世界之石大殿地面素材，維持原本的地圖", "找不到世界之石大殿地面素材，维持原本的地图", "Worldstone Chamber floor asset missing; keeping the original map"));
+    return;
+  }
+  if (g.scenery.assets?.manifest?.sets && !g.scenery.assets.manifest.sets[CHAMBER_AREA.scenery]) {
+    mine.chamberFailed = true;
+    api.log.warn(tr(api, "找不到世界之石大殿佈景素材，維持原本的地圖", "找不到世界之石大殿布景素材，维持原本的地图", "Worldstone Chamber scenery asset missing; keeping the original map"));
+    return;
+  }
+
+  const backup = captureBackup(g);
+  mine.chamberBackup = backup;
+  mine.chamberLoading = true;
+
+  // 若遊戲支援 preload，先等地面與佈景載入完再切換，載入失敗就完全不動原本的地圖
+  const preloadPromises = [];
+  if (typeof g.ground.preload === "function" && g.ground.floors?.loaded instanceof Map) {
+    try { g.ground.preload(CHAMBER_AREA.floor); } catch {}
+    const fp = g.ground.floors.loaded.get(CHAMBER_AREA.floor);
+    if (fp && typeof fp.then === "function") preloadPromises.push(fp.then((v) => ({ kind: "floor", ok: !!v }), () => ({ kind: "floor", ok: false })));
+  }
+  if (typeof g.scenery.preload === "function" && g.scenery.assets?.sets instanceof Map) {
+    try { g.scenery.preload(CHAMBER_AREA.scenery); } catch {}
+    const sp = g.scenery.assets.sets.get(CHAMBER_AREA.scenery);
+    if (sp && typeof sp.then === "function") preloadPromises.push(sp.then((v) => ({ kind: "scenery", ok: !!v }), () => ({ kind: "scenery", ok: false })));
+  }
+
+  const commit = () => {
+    if (!state || state !== mine || !mine.active || mine.worldId !== worldId || g.world !== world || g.camp) {
+      mine.chamberLoading = false;
+      return;
+    }
+    const groundRes = g.ground.setArea(CHAMBER_AREA.floor);
+    // 先 clear() 銷毀原本場景的精靈與燈光，避免 scenery.reset() 直接 clear Map 遺留已卸載貼圖造成黑塊與 addressModeU 錯誤
+    try { g.scenery.clear?.(); } catch {}
+    const scRes = typeof g.scenery.reset === "function"
+      ? callSceneryWithAct(g.scenery, "reset", world, CHAMBER_AREA.scenery, CHAMBER_ACT)
+      : callSceneryWithAct(g.scenery, "setAct", world, CHAMBER_AREA.scenery, CHAMBER_ACT);
+    const waiters = [];
+    if (groundRes && typeof groundRes.then === "function") waiters.push(groundRes);
+    if (scRes && typeof scRes.then === "function") waiters.push(scRes);
+    if (!waiters.length) {
+      finalizeChamber(g, api, mine, world, worldId, backup);
+      return;
+    }
+    Promise.all(waiters).then(
+      () => { finalizeChamber(g, api, mine, world, worldId, backup); },
+      () => {
+        mine.chamberLoading = false;
+        mine.chamberFailed = true;
+        restoreChamber(api, backup);
+        api.log.warn(tr(api, "世界之石大殿素材載入失敗，維持原本的地圖", "世界之石大殿素材载入失败，维持原本的地图", "Worldstone Chamber assets failed to load; keeping the original map"));
+      },
+    );
+  };
+
+  if (!preloadPromises.length) {
+    commit();
+    return;
+  }
+  Promise.all(preloadPromises).then((results) => {
+    if (!state || state !== mine || !mine.active || mine.worldId !== worldId || g.world !== world || g.camp) {
+      mine.chamberLoading = false;
+      return;
+    }
+    const bad = results.find((r) => !r.ok);
+    if (bad) {
+      mine.chamberLoading = false;
+      mine.chamberFailed = true;
+      api.log.warn(tr(api, "世界之石大殿素材載入失敗，維持原本的地圖", "世界之石大殿素材载入失败，维持原本的地图", "Worldstone Chamber assets failed to load; keeping the original map"));
+      return;
+    }
+    commit();
+  }, () => {
+    mine.chamberLoading = false;
+    mine.chamberFailed = true;
+    api.log.warn(tr(api, "世界之石大殿素材載入失敗，維持原本的地圖", "世界之石大殿素材载入失败，维持原本的地图", "Worldstone Chamber assets failed to load; keeping the original map"));
+  });
+}
 
 function loadRecord(api) {
   const old = api.storage.get("record", null) || {}, n = (v) => (Number.isFinite(v) ? v : 0);
@@ -79,9 +426,10 @@ function lineup(count) {
 }
 
 function begin(ctx, api) {
-  Object.assign(state, { active: true, finished: false, settled: false, worldId: ctx.worldId, wave: 0, kills: 0, start: ctx.elapsedSec, queue: [], alive: new Map(), waveSize: 0, restUntil: null, leaveUntil: null, spot: ctx.playerPos ? { x: ctx.playerPos.x, y: ctx.playerPos.y } : null });
+  Object.assign(state, { active: true, finished: false, settled: false, worldId: ctx.worldId, wave: 0, kills: 0, start: ctx.elapsedSec, queue: [], alive: new Map(), waveSize: 0, restUntil: null, leaveUntil: null, spot: ctx.playerPos ? { x: ctx.playerPos.x, y: ctx.playerPos.y } : null, chamberApplied: false, chamberLoading: false, chamberFailed: false, chamberBackup: null, spawnCleared: false });
   hold(ctx, api);
   api.run.clearField({});
+  applyChamber(ctx, api);
 }
 function hold(ctx, api) {
   if (!ctx.training && !state.finished) api.run.holdActTime(HOLD_ACT_SEC, { suppressNativeSpawns: true, suppressActClear: true, pauseWaves: true });
@@ -109,13 +457,21 @@ function nextWave(ctx, api) {
 // 同一瞬間全部上場：分批放的話，前面幾隻會在其他頭目到場前就被打倒
 function sendBosses(ctx, api) {
   const hp = waveScale(api, state.wave) * Math.max(0.1, api.settings.get("bossLife") / 100), dmg = 1 + (waveScale(api, state.wave) - 1) * 0.5;
+  const g = gameRaw(api);
   for (let n = 0; n < 20 && state.queue.length; n++) {
-    const b = state.queue[0], got = api.director.spawnBoss({ monster: b.monster, name: b.name, hpMult: hp, dmgMult: dmg, ...(b.key && { key: b.key }), ...(b.organ && { organ: b.organ }), ...(b.actBoss && { actBoss: true }) });
+    const b = state.queue[0], prevLen = Array.isArray(g?.world?.enemies) ? g.world.enemies.length : -1;
+    const got = api.director.spawnBoss({ monster: b.monster, name: b.name, hpMult: hp, dmgMult: dmg, ...(b.key && { key: b.key }), ...(b.organ && { organ: b.organ }), ...(b.actBoss && { actBoss: true }) });
     if (!got?.uid) {
       if (++state.tries < 25) return;
       api.log.warn(tr(api, `叫不出 ${bossLabel(api, b.monster, b.name)}，這一波少一隻`, `叫不出 ${bossLabel(api, b.monster, b.name)}，这一波少一只`, `Could not summon ${b.name}; this wave has one fewer`));
       state.waveSize--;
-    } else state.alive.set(got.uid, b);
+    } else {
+      state.alive.set(got.uid, b);
+      if (g && state.chamberApplied) {
+        const rawBoss = prevLen >= 0 && g.world.enemies.length > prevLen ? g.world.enemies[g.world.enemies.length - 1] : null;
+        if (rawBoss && !rawBoss.dead) clearActorFromObstacles(g, rawBoss, 24);
+      }
+    }
     state.tries = 0; state.queue.shift();
   }
 }
@@ -163,17 +519,19 @@ function progress(ctx, api) {
 
 export default {
   onLoad(api) {
-    state = { record: loadRecord(api), active: false, finished: false, settled: true, worldId: 0, wave: 0, kills: 0, queue: [], alive: new Map(), restUntil: null, leaveUntil: null };
-    api.onCleanup(() => { release(api); settle(api, "cleanup", api.ctx.elapsedSec); api.ui.setBanner([]); });
+    state = { record: loadRecord(api), active: false, finished: false, settled: true, worldId: 0, wave: 0, kills: 0, queue: [], alive: new Map(), restUntil: null, leaveUntil: null, chamberApplied: false, chamberLoading: false, chamberFailed: false, chamberBackup: null, spawnCleared: false };
+    installGameHooks(api);
+    api.onCleanup(() => { restoreChamber(api, state?.chamberBackup); release(api); settle(api, "cleanup", api.ctx.elapsedSec); api.ui.setBanner([]); });
   },
   onWorldStart(ctx, api) {
-    if (state.worldId !== ctx.worldId) settle(api, "worldChanged", ctx.elapsedSec);
+    if (state.worldId !== ctx.worldId) { restoreChamber(api, state.chamberBackup, { restoreSound: false }); settle(api, "worldChanged", ctx.elapsedSec); }
     if (ctx.inRun) begin(ctx, api); else release(api);
   },
   onTick(_dt, ctx, api) {
     const busy = state.active || state.leaveUntil !== null;
-    if (busy && ctx.inRun && ctx.worldId !== state.worldId) { settle(api, "worldChanged", ctx.elapsedSec); begin(ctx, api); }
+    if (busy && ctx.inRun && ctx.worldId !== state.worldId) { restoreChamber(api, state.chamberBackup, { restoreSound: false }); settle(api, "worldChanged", ctx.elapsedSec); begin(ctx, api); }
     else if (busy && !ctx.inRun) {
+      restoreChamber(api, state.chamberBackup);
       state.leaveUntil = null; release(api);
       settle(api, ctx.state === "dead" && (Number.isFinite(ctx.deathTime) || ctx.playerLife <= 0) ? "dead" : "left", ctx.elapsedSec);
       return api.ui.setBanner([]);
@@ -181,8 +539,22 @@ export default {
     if (!ctx.inRun || ctx.state !== "playing") return;
     if (state.finished && state.worldId === ctx.worldId) return; // 已經通關的那一局不再開打
     if (!busy) begin(ctx, api);
+    else if (!state.chamberApplied && !state.chamberLoading && !state.chamberFailed) applyChamber(ctx, api);
     hold(ctx, api);
     if (!ctx.training) giveReward(ctx, api);
+    if (state.chamberApplied && !state.spawnCleared) {
+      const g = gameRaw(api);
+      if (g?.scenery && Array.isArray(g.scenery.obstacles) && g.scenery.obstacles.length > 0) {
+        state.spawnCleared = true;
+        clearActorFromObstacles(g, g.world?.player, 16);
+        const mercActor = g.world?.merc?.player || g.world?.merc;
+        if (mercActor && Number.isFinite(mercActor.x)) clearActorFromObstacles(g, mercActor, 16);
+        if (Array.isArray(g.world?.enemies)) {
+          for (const e of g.world.enemies) if (e && !e.dead && (e.rank === "boss" || e.rank === "actBoss")) clearActorFromObstacles(g, e, 24);
+        }
+        if (state.spot && g.world?.player) state.spot = { x: g.world.player.x, y: g.world.player.y };
+      }
+    }
 
     if (state.leaveUntil !== null) {
       api.run.clearField({});
@@ -205,7 +577,7 @@ export default {
     api.run.setProgress(state.kills, `${title(api)} ${p.text}`, { resting: p.rest });
     api.ui.setBanner(api.settings.get("showBanner") ? [`${title(api)}｜${p.text}`] : []);
   },
-  diagnostics: () => state && { wave: state.wave, alive: state.alive.size, waiting: state.queue.length, kills: state.kills, record: { ...state.record } },
+  diagnostics: () => state && { wave: state.wave, alive: state.alive.size, waiting: state.queue.length, kills: state.kills, chamber: state.chamberApplied ? CHAMBER_AREA.name : null, chamberFloor: state.chamberApplied ? CHAMBER_AREA.floor : null, chamberFailed: !!state.chamberFailed, record: { ...state.record } },
   autoModes: {
     duel: {
       plan(ctx, api) {
@@ -223,5 +595,5 @@ export default {
       },
     },
   },
-  onUnload(api) { release(api); settle(api, "unload", api.ctx.elapsedSec); api.ui.setBanner([]); state = null; },
+  onUnload(api) { restoreChamber(api, state?.chamberBackup); release(api); settle(api, "unload", api.ctx.elapsedSec); api.ui.setBanner([]); state = null; hookedGame = null; hooksInstalled = false; },
 };

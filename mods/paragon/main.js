@@ -1,5 +1,7 @@
 // @include core.js
+// @include d2kit.js
 // @include panel.js
+// @include char-panel.js
 
 // 圖示用官方技能圖（玩家電腦上的 d2/ui/skillicons-*.png）：[圖檔, 第幾格]
 const P_ICONS = {
@@ -44,20 +46,49 @@ const P_TEXT = {
   pick: ["選擇傳奇節點", "Choose a legendary node", "伝説ノードを選ぶ", "전설 노드 선택"], pickHint: ["隨時可以更換，已經升的階級會保留。", "Swap any time; ranks are kept.", "いつでも変更でき、段階は引き継がれます。", "언제든 바꿀 수 있고 단계는 유지됩니다."],
   sub: ["等級與配點由全部角色共用", "Level and build are shared by all characters", "レベルと割り振りは全キャラクター共通", "레벨과 분배는 모든 캐릭터가 공유"],
   auto: ["每級自動：魔法尋寶 +{n}%　金幣 +{n}%", "Auto per level: MF +{n}%  Gold +{n}%", "自動強化：魔法発見 +{n}%　金貨 +{n}%", "레벨당 자동: 마법 발견 +{n}%  금화 +{n}%"],
+  autoShort: ["尋寶 +{n}%　金幣 +{n}%", "MF +{n}%  Gold +{n}%", "魔法発見 +{n}%  金貨 +{n}%", "마법 발견 +{n}%  금화 +{n}%"],
   attrHint: ["主屬性自動跟著角色變更", "Primary attribute follows each character automatically", "主能力はキャラクターに応じて自動で変わります", "주 능력치는 캐릭터에 따라 자동으로 변경됩니다"],
   floorHint: ["怪物抗性最低可以到 -100% 以下；要先把抗性壓到底才有用", "Monsters' resistance floor can drop below -100%; lower their resistance to the cap first.", "敵の耐性下限が -100% 未満になります。まず耐性を下限まで下げる必要があります。", "몬스터 저항 하한이 -100% 아래로 내려갑니다. 먼저 저항을 하한까지 낮춰야 효과가 있습니다."],
   afterKillHint: ["每次擊殺實得生命與法力（遊戲內生命會乘二，已換算）", "Actual life and mana gained per kill (accounts for in-game ×2 life scaling).", "撃破ごとに実効ライフとマナを回復（ゲーム内 2 倍換算済み）。", "처치 시 실제 생명력과 마나 회복 (게임 내 2배 적용 환산)."],
   stepHint: ["按住可連續加減 · Shift 一次 10 點 · Ctrl 一次加滿", "Hold to repeat · Shift ±10 · Ctrl max", "長押しで連続 · Shift で 10 · Ctrl で最大", "길게 눌러 반복 · Shift 10씩 · Ctrl 최대"],
   rank: ["{n} 階：", "Rank {n}: ", "{n} 段階：", "{n}단계: "],
-  inactive: ["未升階 · 1 階：{d}", "Inactive · Rank 1: {d}", "未強化 · 1 段階：{d}", "미강화 · 1단계: {d}"]
+  inactive: ["未升階 · 1 階：{d}", "Inactive · Rank 1: {d}", "未強化 · 1 段階：{d}", "미강화 · 1단계: {d}"],
+  xpTip: ["巔峰 {n} 級　{p}%（{x}／{m}）", "Paragon {n}　{p}% ({x} / {m})", "パラゴン {n}　{p}%（{x}／{m}）", "정복자 {n}레벨　{p}%（{x}／{m}）"],
+  bag: ["背包", "Bag", "装備", "가방"],
+  bagTip: ["切換回背包（I）", "Switch to bag (I)", "装備へ切替（I）", "가방으로 전환 (I)"],
+  expand: ["展開", "Expand", "拡大", "확대"],
+  levelShort: ["等級", "Lv", "Lv", "레벨"],
+  pointsShort: ["未分配", "Points", "残り", "잔여"],
+  nodesShort: ["節點", "Nodes", "ノード", "노드"],
+  under99: ["滿 99 級後開始累積", "Available at level 99", "レベル 99 で開始", "99레벨 이후 시작"],
+  under99Short: ["未滿 99 級", "Under Lv.99", "Lv.99 未満", "99레벨 미만"],
+  readonlyShort: ["唯讀", "View", "閲覧", "보기"],
+  readonlyHint: ["戰鬥中唯讀，回營地改配點", "View only in combat; edit in camp", "戦闘中は閲覧のみ・町で変更可", "전투 중 보기 전용·마을에서 변경"],
+  compactHint: ["按住連續 · Shift10 · Ctrl滿", "Hold repeat · Shift10 · Ctrl max", "長押し連続 · Shift10 · Ctrl最大", "길게 반복 · Shift10 · Ctrl최대"],
+  nextRank: ["下一階（{n} 階）：{d}", "Next (Rank {n}): {d}", "次段階（{n} 段階）：{d}", "다음 ({n}단계): {d}"]
 };
 const P_SPLIT_SOURCES = new Set(["fireArrow", "coldArrow", "corpseExplosion"]);
+const P_XP_STYLE_ID = "d2-paragon-xp-style", P_XP_ATTR = "data-paragon-xp";
+const P_XP_CSS = [
+  `#d2-xp[${P_XP_ATTR}="1"] .fill,#xp[${P_XP_ATTR}="1"] #xp-fill{background:linear-gradient(180deg,#b8f2ff 0%,#38b4ff 36%,#106fd0 74%,#083e88 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.55);transition:width .18s ease-out}`,
+  `.pg-xp-tip{position:fixed;z-index:10;pointer-events:none;transform:translate(-50%,-100%);background:rgba(0,0,0,.9);color:#fff;padding:4px 8px;font:13px/1.3 "Segoe UI","Microsoft JhengHei","Yu Gothic","Malgun Gothic",system-ui,sans-serif;white-space:nowrap;border:1px solid rgba(199,179,119,.35);box-shadow:0 2px 6px rgba(0,0,0,.7)}`
+].join("\n");
 let pApi = null, pData = null, pEnabled = false, pReady = null, pStarting = false, pGame = null, pPanel = null, pConfirm = false, pEpoch = 0;
 let pGameHooks = [], pStepHook = null, pQuestHook = null, pQuest = null, pWorld = null, pDirty = false, pSavedAt = 0, pRunXp = 0, pKills = 0, pStacks = 0;
 let pSeen = new WeakSet(), pSavedLives = new WeakSet(), pCached = new Map(), pActors = new Set(), pCast = new WeakMap(), pFlags = {}, pButton = "", pNotice = 0, pMates = null;
 // 突破抗性：只在有人點核心第四項時才掛載怪物 accessor，並追蹤目前執行的 world 以避免多人共用怪物重複相乘。
 let pActiveWorld = null, pMainFloorPts = 0, pHookedMonsters = new Set(), pHookedMap = new WeakMap(), pConvertMap = null;
 let pFloorHits = 0, pFloorBoosted = 0;
+// 經驗條：掛接 hud.update 與 hud.d2.xpLines，僅在數值變動時更新文字與樣式。
+let pHud = null, pHudHook = null, pHudD2 = null, pXpLinesHook = null;
+let pXpStyle = null, pXpEls = [], pXpFills = [], pXpTip = null, pXpPlainEl = null, pXpPlainClean = null;
+let pXpOn = false, pXpKey = "", pXpMode = null, pXpLv = -1, pXpNeed = 0, pXpRatio = -1, pXpLinesCache = null, pXpTipText = "";
+let pXpVanilla = null, pXpLastPatched = null;
+// 角色右側巔峰面板：掛接 openCharacter、小選單／觸控角色鈕與 C／I／H 鍵。
+let pCharPanel = null, pCharIntent = "paragon", pCharKeyDoc = null, pReturnToChar = false, pSyncingStats = false;
+let pOpenCharHook = null, pBindPanelsHook = null, pMiniOrig = null, pMiniObj = null, pTouchOrig = null, pTouchEl = null, pCharArtWarned = false;
+const P_DEFAULT_KEYS = { character: ["KeyC", null], inventory: ["KeyI", null], charms: ["KeyH", null] };
+const P_CHAR_BLOCK = ["trading", "stashing", "stash-only", "forging", "merc", "inspecting"];
 const pLanguage = () => /^ja/i.test(pApi?.lang || "") ? 2 : /^ko/i.test(pApi?.lang || "") ? 3 : /^zh/i.test(pApi?.lang || "") ? 0 : 1;
 const pText = (key, args = {}) => P_TEXT[key][pLanguage()].replace(/\{(\w)\}/g, (_, k) => args[k] ?? "");
 const pMode = () => !pGame?.save ? null : pGame.save.mode === "hc" ? "hc" : "sc";
@@ -77,7 +108,34 @@ function pPrimary(instance, cls) {
 const pLeft = (b, group) => Math.max(0, paragonCore.points(pStore().level)[group] - pSum(b[paragonCore.groups[group]]));
 const pNodeLeft = b => Math.max(0, Math.min(25, Math.floor(pStore().level / 50)) - pSum(b.nodes.map(n => n.rank)));
 const pNodeRank = (b, id) => b?.nodes?.find(n => n.id === id)?.rank || 0;
-const pIsCamp = () => !!pEnabled && pApi?.game.raw() === pGame && !!pGame?.camp && pGame.state === "camp";
+const pIsCamp = () => !!pEnabled && pApi?.game.raw() === pGame && !!pGame?.camp && (pGame.state === "camp" || (pGame.state === "character" && pGame.characterReturn !== "playing"));
+const pHeroLevel = () => Number(pGame?.world?.player?.cls === pClass() ? pGame.world.player.level : (pGame?.level ?? 0)) || 0;
+function pKeyCodes(action) {
+  const def = P_DEFAULT_KEYS[action] || [];
+  try {
+    const raw = pApi?.game?.document?.defaultView?.localStorage?.getItem?.("d2s:keys");
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.[action])) return parsed[action].filter(Boolean);
+    }
+  } catch {}
+  return def.filter(Boolean);
+}
+function pKeyMatches(e, action) {
+  if (!e?.code) return false;
+  return pKeyCodes(action).includes(e.code);
+}
+function pIsTypingTarget(target) {
+  const tag = String(target?.tagName || "").toUpperCase();
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(target?.isContentEditable);
+}
+function pCharBlockedDom(doc) {
+  const ch = doc?.getElementById?.("character");
+  if (!ch || ch.classList?.contains("hidden")) return true;
+  for (const cls of P_CHAR_BLOCK) if (ch.classList?.contains(cls)) return true;
+  if (doc.body?.classList?.contains("holding")) return true;
+  return false;
+}
 function pWrite() { if (pData && pDirty) { if (pApi.storage.set("state", pData)) { pDirty = false; pSavedAt = Date.now(); } } }
 function pMark() { pDirty = true; }
 function pEligible(instance, cls) {
@@ -277,7 +335,304 @@ function pInstall(g) {
     });
     if (!pStepHook) pFlags.floor = false;
   }
+  pAttachHud(g);
+  pAttachCharHooks(g);
   pSyncFloorState(); pRefresh(g, true); pUpdateButton();
+}
+function pCharCallbacks() {
+  return {
+    change: pChange,
+    rank: pRank,
+    pick: pPick,
+    average: pAverage,
+    onSwitchMode(next) { pCharIntent = next; },
+    onArtMissing() {
+      if (!pCharArtWarned) {
+        pCharArtWarned = true;
+        pApi?.log?.warn?.("找不到原版角色介面素材，已退回顯示原本背包。");
+      }
+    },
+    closeCharacter() {
+      const g = pGame;
+      if (!g) return;
+      if (typeof g.hud?.closeCharacter === "function") g.hud.closeCharacter();
+      else pApi?.game?.document?.getElementById?.("char-close")?.click?.();
+    },
+    expand() {
+      if (!pIsCamp() || !pStore()) return;
+      pReturnToChar = true;
+      if (typeof pGame?.hud?.closeCharacter === "function") pGame.hud.closeCharacter();
+      else pApi?.game?.document?.getElementById?.("char-close")?.click?.();
+      pOpen();
+    }
+  };
+}
+function pEnsureCharPanel() {
+  const doc = pApi?.game?.document;
+  if (!doc) return null;
+  if (!pCharPanel) pCharPanel = paragonCharPanel.create(doc);
+  return pCharPanel;
+}
+function pSyncCharPanel() {
+  if (!pEnabled || !pGame || pApi?.game?.raw() !== pGame || !pStore()) return;
+  const panel = pEnsureCharPanel();
+  if (!panel) return;
+  panel.attach(pGame, pModel(), pCharCallbacks());
+}
+function pCharKeydown(e) {
+  if (!pEnabled || !pGame || pApi?.game?.raw() !== pGame || !pStore()) return;
+  if (e.defaultPrevented || pPanel?.isOpen() || pIsTypingTarget(e.target)) return;
+  const doc = pApi?.game?.document;
+  const ch = doc?.getElementById?.("character");
+  const isOpen = Boolean(ch && !ch.classList?.contains("hidden"));
+  const isC = pKeyMatches(e, "character");
+  const isI = pKeyMatches(e, "inventory");
+  const isH = pKeyMatches(e, "charms");
+  if (!isC && !isI && !isH) return;
+  if (!isOpen) {
+    if (isC) pCharIntent = pHeroLevel() >= 99 ? "paragon" : "bag";
+    else pCharIntent = "bag";
+    return;
+  }
+  if (pCharBlockedDom(doc) || !pCharPanel || !pCharPanel.hasArt()) return;
+  const curMode = pCharPanel.getMode();
+  if (isH && !e.repeat) {
+    if (curMode === "paragon") { pCharIntent = "bag"; pCharPanel.setMode("bag"); }
+    return;
+  }
+  if (isI && curMode === "paragon") {
+    e.preventDefault(); e.stopImmediatePropagation?.();
+    pCharIntent = "bag";
+    pCharPanel.setMode("bag");
+    return;
+  }
+  if (isC && curMode === "bag" && pHeroLevel() >= 99 && !ch.classList?.contains("charms")) {
+    e.preventDefault(); e.stopImmediatePropagation?.();
+    pCharIntent = "paragon";
+    pCharPanel.setMode("paragon");
+  }
+}
+function pPatchMiniAction(hud) {
+  const mini = hud?.d2?.miniActions;
+  if (mini && typeof mini.character === "function" && mini !== pMiniObj) {
+    pRestoreMiniAction();
+    pMiniObj = mini;
+    pMiniOrig = mini.character;
+    mini.character = function (...args) {
+      pCharIntent = pHeroLevel() >= 99 ? "paragon" : "bag";
+      return pMiniOrig.apply(this, args);
+    };
+  }
+  const touch = hud?.touchCharacter;
+  if (touch && typeof touch.onclick === "function" && touch !== pTouchEl) {
+    pRestoreTouchAction();
+    pTouchEl = touch;
+    pTouchOrig = touch.onclick;
+    touch.onclick = function (...args) {
+      pCharIntent = pHeroLevel() >= 99 ? "paragon" : "bag";
+      return pTouchOrig.apply(this, args);
+    };
+  }
+}
+function pRestoreMiniAction() {
+  if (pMiniObj && pMiniOrig) { try { pMiniObj.character = pMiniOrig; } catch {} }
+  pMiniObj = null; pMiniOrig = null;
+}
+function pRestoreTouchAction() {
+  if (pTouchEl && pTouchOrig) { try { pTouchEl.onclick = pTouchOrig; } catch {} }
+  pTouchEl = null; pTouchOrig = null;
+}
+function pAttachCharHooks(g) {
+  const doc = pApi?.game?.document;
+  if (doc && doc !== pCharKeyDoc) {
+    pCharKeyDoc?.removeEventListener?.("keydown", pCharKeydown, true);
+    pCharKeyDoc = doc;
+    doc.addEventListener?.("keydown", pCharKeydown, true);
+  }
+  if (typeof g?.openCharacter === "function" && !pOpenCharHook) {
+    pOpenCharHook = pApi.game.wrap(g, "openCharacter", original => function (where, cls, ...rest) {
+      const res = original.call(this, where, cls, ...rest);
+      if (pEnabled && pGame === this && pApi?.game?.raw() === this && pStore()) {
+        if (!pSyncingStats) {
+          const want = where === "town" || pHeroLevel() < 99 ? "bag" : pCharIntent;
+          const panel = pEnsureCharPanel();
+          if (panel) {
+            panel.setMode(want);
+            panel.attach(this, pModel(), pCharCallbacks());
+          }
+        } else if (pCharPanel) {
+          pCharPanel.update(pModel(), pCharCallbacks());
+        }
+      }
+      return res;
+    });
+  }
+  if (g?.hud && typeof g.hud.bindPanels === "function" && !pBindPanelsHook) {
+    pBindPanelsHook = pApi.game.wrap(g.hud, "bindPanels", original => function (actions, ...rest) {
+      const wrapped = actions && typeof actions.character === "function"
+        ? { ...actions, character: (...a) => { pCharIntent = pHeroLevel() >= 99 ? "paragon" : "bag"; return actions.character(...a); } }
+        : actions;
+      const res = original.call(this, wrapped, ...rest);
+      pPatchMiniAction(this);
+      return res;
+    });
+  }
+  pPatchMiniAction(g?.hud);
+}
+function pDetachCharHooks() {
+  if (pCharKeyDoc) {
+    try { pCharKeyDoc.removeEventListener?.("keydown", pCharKeydown, true); } catch {}
+    pCharKeyDoc = null;
+  }
+  if (pOpenCharHook) { try { pOpenCharHook.restore(); } catch {} pOpenCharHook = null; }
+  if (pBindPanelsHook) { try { pBindPanelsHook.restore(); } catch {} pBindPanelsHook = null; }
+  pRestoreMiniAction();
+  pRestoreTouchAction();
+  pReturnToChar = false;
+  pSyncingStats = false;
+  pCharArtWarned = false;
+  if (pCharPanel) { try { pCharPanel.destroy(); } catch {} pCharPanel = null; }
+}
+function pDetachXpLines() {
+  if (pXpLinesHook) { try { pXpLinesHook.restore(); } catch (_) {} }
+  pXpLinesHook = null; pHudD2 = null;
+}
+function pEnsureXpStyle() {
+  const doc = pApi?.game.document; if (!doc) return;
+  if (pXpStyle && pXpStyle.parentNode) return;
+  const existing = doc.getElementById?.(P_XP_STYLE_ID);
+  if (existing) { pXpStyle = existing; return; }
+  const s = doc.createElement("style"); s.id = P_XP_STYLE_ID; s.textContent = P_XP_CSS;
+  (doc.head || doc.documentElement || doc.body)?.append?.(s);
+  pXpStyle = s;
+}
+function pRemoveXpStyle() {
+  if (pXpStyle) { try { pXpStyle.remove(); } catch (_) {} pXpStyle = null; }
+}
+function pHidePlainTip() {
+  if (pXpTip) { try { pXpTip.remove(); } catch (_) {} pXpTip = null; }
+}
+function pDetachPlainHover() {
+  pHidePlainTip();
+  if (pXpPlainClean) { try { pXpPlainClean(); } catch (_) {} pXpPlainClean = null; }
+  pXpPlainEl = null;
+}
+function pAttachPlainHover(el) {
+  if (!el || el === pXpPlainEl || typeof el.addEventListener !== "function") return;
+  pDetachPlainHover();
+  const doc = pApi?.game.document; if (!doc?.body) return;
+  const show = () => {
+    if (!pXpOn || !pXpTipText) return;
+    if (!pXpTip) { pXpTip = doc.createElement("div"); pXpTip.className = "pg-xp-tip"; doc.body.append(pXpTip); }
+    if (pXpTip.textContent !== pXpTipText) pXpTip.textContent = pXpTipText;
+    const r = el.getBoundingClientRect?.();
+    if (r) { pXpTip.style.left = `${r.left + r.width / 2}px`; pXpTip.style.top = `${r.top - 4}px`; }
+  };
+  const hide = () => pHidePlainTip();
+  el.addEventListener("pointerenter", show); el.addEventListener("pointerleave", hide);
+  pXpPlainEl = el;
+  pXpPlainClean = () => { el.removeEventListener?.("pointerenter", show); el.removeEventListener?.("pointerleave", hide); };
+}
+function pSyncXpBarEls(hud) {
+  const els = [], fills = [];
+  const d2Fill = hud?.d2?.xpFill, plainFill = hud?.xpFill;
+  if (d2Fill?.parentNode) { els.push(d2Fill.parentNode); fills.push(d2Fill); }
+  if (plainFill?.parentNode && plainFill !== d2Fill) { els.push(plainFill.parentNode); fills.push(plainFill); }
+  for (const old of pXpEls) if (!els.includes(old)) { try { old.removeAttribute?.(P_XP_ATTR); } catch (_) {} }
+  for (const el of els) { try { el.setAttribute?.(P_XP_ATTR, "1"); } catch (_) {} }
+  pXpEls = els; pXpFills = fills;
+  if (!hud?.d2 && plainFill?.parentNode) pAttachPlainHover(plainFill.parentNode);
+  else if (pXpPlainEl) pDetachPlainHover();
+}
+function pXpSnap(fills, fn) {
+  for (const f of fills) if (f?.style) f.style.transition = "none";
+  try { return fn(); } finally {
+    for (const f of fills) {
+      if (!f?.style) continue;
+      try { void f.offsetWidth; } catch (_) {}
+      f.style.transition = "";
+    }
+  }
+}
+function pRestoreXpBar(hard = false) {
+  const wasOn = pXpOn, prevFills = pXpFills, d2 = pHudD2;
+  pXpOn = false; pXpKey = ""; pXpMode = null; pXpLv = -1; pXpNeed = 0; pXpRatio = -1; pXpLinesCache = null; pXpTipText = "";
+  pDetachPlainHover();
+  for (const el of pXpEls) { try { el.removeAttribute?.(P_XP_ATTR); } catch (_) {} }
+  if (hard && wasOn && pXpVanilla && prevFills.length) {
+    const vt = pXpVanilla.xpToNext > 0 ? Math.min(1, Math.max(0, pXpVanilla.xp / pXpVanilla.xpToNext)) : 0;
+    const w = `${vt * 100}%`;
+    pXpSnap(prevFills, () => { for (const f of prevFills) if (f?.style) f.style.width = w; });
+  }
+  if (d2 && pXpLastPatched && d2.last === pXpLastPatched && pXpVanilla) {
+    pXpLastPatched.xp = pXpVanilla.xp; pXpLastPatched.xpToNext = pXpVanilla.xpToNext;
+  }
+  pXpLastPatched = null; pXpEls = []; pXpFills = [];
+  if (hard && wasOn && d2?.refreshHover) { try { d2.refreshHover(); } catch (_) {} }
+  pRemoveXpStyle();
+  return prevFills;
+}
+function pDetachHud() {
+  pRestoreXpBar(true); pDetachXpLines();
+  if (pHudHook) { try { pHudHook.restore(); } catch (_) {} }
+  pHudHook = null; pHud = null; pXpVanilla = null;
+}
+function pXpBarEligible(state) {
+  if (!pEnabled || !pGame || pApi?.game.raw() !== pGame || !pStore()) return false;
+  if (Number.isFinite(state?.level) && state.level < 99) return false;
+  return pEligible(pGame, pClass());
+}
+function pAttachXpLines(d2) {
+  if (!d2 || d2 === pHudD2) return;
+  pDetachXpLines();
+  if (typeof d2.xpLines !== "function") return;
+  pHudD2 = d2;
+  pXpLinesHook = pApi.game.wrap(d2, "xpLines", original => function (...args) {
+    if (pXpOn && pXpLinesCache && pEnabled && pGame && pApi?.game.raw() === pGame) return pXpLinesCache;
+    return original.apply(this, args);
+  });
+  if (!pXpLinesHook) pHudD2 = null;
+}
+function pComputeXpBar(mode, s) {
+  const lv = s.level, xp = s.xp, lang = pLanguage(), key = `${mode}:${lv}:${xp}:${lang}`;
+  if (key === pXpKey && pXpLinesCache) return false;
+  const need = paragonCore.need(lv), ratio = need > 0 ? Math.max(0, Math.min(1, xp / need)) : 0;
+  const text = pText("xpTip", { n: lv, p: Math.floor(ratio * 100), x: pShort(xp), m: pShort(need) });
+  pXpKey = key; pXpNeed = need; pXpTipText = text;
+  pXpLinesCache = [{ text, color: "white" }];
+  if (pXpTip && pXpTip.textContent !== text) pXpTip.textContent = text;
+  return true;
+}
+function pAttachHud(g) {
+  const hud = g?.hud;
+  if (!hud || typeof hud.update !== "function") { if (pHud) pDetachHud(); return; }
+  if (hud === pHud) { if (hud.d2 && hud.d2 !== pHudD2) pAttachXpLines(hud.d2); return; }
+  pDetachHud(); pHud = hud;
+  if (hud.d2) pAttachXpLines(hud.d2);
+  pHudHook = pApi.game.wrap(hud, "update", original => function (state, ...rest) {
+    if (state && typeof state === "object" && (Number.isFinite(state.xp) || Number.isFinite(state.xpToNext))) {
+      pXpVanilla = { xp: state.xp ?? 0, xpToNext: state.xpToNext ?? 0 };
+    }
+    if (!pXpBarEligible(state)) {
+      if (pXpOn) { const prevFills = pRestoreXpBar(false); return pXpSnap(prevFills, () => original.call(this, state, ...rest)); }
+      return original.call(this, state, ...rest);
+    }
+    const mode = pMode(), s = pStore(), wasOn = pXpOn, prevD2 = pHudD2, prevMode = pXpMode, prevLv = pXpLv, prevRatio = pXpRatio;
+    const changed = pComputeXpBar(mode, s);
+    const ratio = pXpNeed > 0 ? Math.max(0, Math.min(1, s.xp / pXpNeed)) : 0;
+    const snap = !wasOn || prevMode !== mode || prevLv !== s.level || (changed && prevRatio >= 0 && ratio < prevRatio - 1e-12);
+    if (!wasOn || this.d2 !== prevD2) {
+      pEnsureXpStyle();
+      if (this.d2) pAttachXpLines(this.d2);
+      pSyncXpBarEls(this);
+    }
+    pXpOn = true; pXpMode = mode; pXpLv = s.level; pXpRatio = ratio;
+    const next = state && typeof state === "object" ? { ...state, xp: s.xp, xpToNext: pXpNeed } : state;
+    pXpLastPatched = next;
+    if (snap && pXpFills.length) return pXpSnap(pXpFills, () => original.call(this, next, ...rest));
+    return original.call(this, next, ...rest);
+  });
+  if (!pHudHook) pHud = null;
 }
 function pDetachStep() { if (pStepHook) { try { pStepHook.restore(); } catch (_) {} } pStepHook = null; pActiveWorld = null; }
 function pDetachQuest() { if (pQuestHook) { try { pQuestHook.restore(); } catch (_) {} } pQuestHook = null; pQuest = null; }
@@ -399,8 +754,8 @@ function pModel() {
   }; });
   const unlocked = paragonCore.milestones.filter(x => s.level >= x).length, nodeLeft = pNodeLeft(b), info = (id, rank) => pNodeInfo({ id, rank }, lang);
   const nodes = paragonCore.milestones.map((at, i) => {
-    const n = b.nodes[i]; if (n) return { state: "set", inactive: !n.rank, at, id: n.id, cat: paragonCore.nodeCategory(n.id), icon: P_ICONS.nodes[n.id], name: P_TEXT.nodes[n.id][lang], info: n.rank ? info(n.id, n.rank) : pText("inactive", { d: info(n.id, 1) }), rank: n.rank, canAdd: nodeLeft > 0 && n.rank < 5 };
-    const open = i < unlocked && i <= b.nodes.length; return { state: open ? "empty" : "locked", at, id: null, cat: "", name: open ? pText("empty") : "", info: open ? "" : i < unlocked ? pText("prev") : pText("locked", { n: at }), rank: 0, canAdd: false };
+    const n = b.nodes[i]; if (n) return { state: "set", inactive: !n.rank, at, id: n.id, cat: paragonCore.nodeCategory(n.id), icon: P_ICONS.nodes[n.id], name: P_TEXT.nodes[n.id][lang], info: n.rank ? info(n.id, n.rank) : pText("inactive", { d: info(n.id, 1) }), nextInfo: n.rank > 0 && n.rank < 5 ? pText("nextRank", { n: n.rank + 1, d: info(n.id, n.rank + 1) }) : "", rank: n.rank, canAdd: nodeLeft > 0 && n.rank < 5 };
+    const open = i < unlocked && i <= b.nodes.length; return { state: open ? "empty" : "locked", at, id: null, cat: "", name: open ? pText("empty") : "", info: open ? "" : i < unlocked ? pText("prev") : pText("locked", { n: at }), nextInfo: "", rank: 0, canAdd: false };
   });
   const choiceSet = new Set(pChoices()), choices = [];
   for (const cat of ["off", "def", "uti", "spec"]) {
@@ -412,11 +767,12 @@ function pModel() {
   return {
     level: s.level, percent: Math.max(0, Math.min(100, ratio * 100)),
     progress: `${Math.floor(ratio * 100)}%　${pShort(s.xp)} / ${pShort(paragonCore.need(s.level))}`,
-    sub: pText("sub"), autoText: pText("auto", { n: s.level.toLocaleString("en") }),
+    sub: pText("sub"), autoText: pText("auto", { n: s.level.toLocaleString("en") }), autoShort: pText("autoShort", { n: s.level.toLocaleString("en") }),
+    readonly: !pIsCamp(), under99: pHeroLevel() < 99,
     left: columns.reduce((n, c) => n + c.left, 0), columns, nodes, nodeLeft, nodeLeftText: pText("nodeLeft", { n: nodeLeft }),
     categories: ["off", "def", "uti", "spec"], catNames: P_TEXT.catNames[lang], choices,
     confirm: pConfirm, resetText: pText(pConfirm ? "confirm" : "reset"),
-    text: { title: pText("title"), points: pText("points"), nodes: pText("nodesTitle"), pick: pText("pick"), pickHint: pText("pickHint"), remove: pText("remove"), back: pText("back"), average: pText("average"), reset: pText("reset"), close: pText("close"), stepHint: pText("stepHint"), attrHint: pText("attrHint") }
+    text: { title: pText("title"), short: pText("short"), points: pText("points"), nodes: pText("nodesTitle"), pick: pText("pick"), pickHint: pText("pickHint"), remove: pText("remove"), back: pText("back"), average: pText("average"), reset: pText("reset"), close: pText("close"), stepHint: pText("stepHint"), attrHint: pText("attrHint"), bag: pText("bag"), bagTip: pText("bagTip"), expand: pText("expand"), levelShort: pText("levelShort"), pointsShort: pText("pointsShort"), nodesShort: pText("nodesShort"), under99: pText("under99"), under99Short: pText("under99Short"), readonlyShort: pText("readonlyShort"), readonlyHint: pText("readonlyHint"), compactHint: pText("compactHint") }
   };
 }
 const pShort = n => { try { return new Intl.NumberFormat(["zh-TW", "en", "ja", "ko"][pLanguage()], { notation: "compact", maximumFractionDigits: 1 }).format(n); } catch { return String(Math.round(n)); } };
@@ -427,8 +783,24 @@ function pBonusSummary() {
   for (let i = 0; i < nodes.length; i += 2) lines.push(nodes.slice(i, i + 2).join("；"));
   return lines.slice(0, 7);
 }
-function pDraw() { pUpdateButton(); if (pPanel?.isOpen() && pIsCamp()) pPanel.update(pModel()); }
-function pChanged() { pMark(); pCached.clear(); pSyncFloorState(); pWrite(); pRefreshAll(); pDraw(); }
+function pDraw() {
+  pUpdateButton();
+  if (!pStore()) return;
+  const m = pModel();
+  if (pPanel?.isOpen() && pIsCamp()) pPanel.update(m);
+  if (pCharPanel) pCharPanel.update(m, pCharCallbacks());
+}
+function pChanged() {
+  pMark(); pCached.clear(); pSyncFloorState(); pWrite(); pRefreshAll();
+  // 角色畫面開著時，立即同步更新左側屬性數字（不改變右側分頁或清單狀態）
+  const doc = pApi?.game?.document;
+  if (pGame && typeof pGame.openCharacter === "function" && pGame.state === "character" && !pCharBlockedDom(doc)) {
+    pSyncingStats = true;
+    try { pGame.openCharacter(pGame.characterReturn || "camp", pGame.characterOf?.cls); }
+    catch {} finally { pSyncingStats = false; }
+  }
+  pDraw();
+}
 const pEdit = fn => (...args) => { if (!pIsCamp()) return; if (fn(pBuild(), ...args) === false) return; pConfirm = false; pChanged(); };
 const pChange = pEdit((b, t, i, amount) => {
   const g = paragonCore.groups[t], v = b[g]?.[i]; if (v === undefined || !Number.isFinite(amount) || (t === 0 && i === 3 && amount > 0 && !pFlags.floor)) return false;
@@ -454,7 +826,20 @@ function pReset() { if (!pIsCamp()) return false; pStore().build = pBlank(); pCo
 function pOpen() {
   if (!pIsCamp() || !pStore() || pPanel?.isOpen()) return;
   pConfirm = false; pPanel = paragonPanel.create(pApi.game, pApi.game.document);
-  pPanel.open(pModel(), { change: pChange, rank: pRank, pick: pPick, average: pAverage, reset() { if (!pConfirm) { pConfirm = true; pDraw(); } else pReset(); }, close() { pConfirm = false; } });
+  pPanel.open(pModel(), {
+    change: pChange, rank: pRank, pick: pPick, average: pAverage,
+    reset() { if (!pConfirm) { pConfirm = true; pDraw(); } else pReset(); },
+    close() {
+      pConfirm = false;
+      if (pReturnToChar) {
+        pReturnToChar = false;
+        if (pIsCamp() && typeof pGame?.openCharacter === "function") {
+          pCharIntent = pHeroLevel() >= 99 ? "paragon" : "bag";
+          pGame.openCharacter("camp");
+        }
+      }
+    }
+  });
 }
 function pStartWorld() {
   pWrite(); pDetachQuest(); pRestoreAllMonsters(); pWorld = null; pRunXp = 0; pKills = 0; pStacks = 0; pFloorHits = 0; pFloorBoosted = 0;
@@ -463,16 +848,16 @@ function pStartWorld() {
 }
 export default {
   onLoad(api) { pEpoch++; pApi = api; pEnabled = true; const saved = api.storage.get("state", null); pData = paragonCore.clean(saved); pDirty = saved !== null && JSON.stringify(saved) !== JSON.stringify(pData); pSavedAt = Date.now(); pPrepare(); },
-  onCamp() { if (!pReady) pPrepare(); if (!pGame || pApi.game.raw() !== pGame) return; pWrite(); pDetachQuest(); pRestoreAllMonsters(); pWorld = null; pPanel?.close(); pStacks = 0; pCached.clear(); pPruneActors(); pSyncFloorState(); pRefreshAll(); pUpdateButton(); },
+  onCamp() { if (!pReady) pPrepare(); if (!pGame || pApi.game.raw() !== pGame) return; pWrite(); pDetachQuest(); pRestoreAllMonsters(); pWorld = null; pPanel?.close(); pStacks = 0; pCached.clear(); pPruneActors(); pSyncFloorState(); pRefreshAll(); pUpdateButton(); pSyncCharPanel(); },
   onWorldStart() { if (!pReady) { pPrepare(); return; } pStartWorld(); },
   onTick(_dt, ctx) {
     if (!pReady) { pPrepare(); return; }
-    const g = pApi.game.raw(); if (!g) { pPanel?.close(); pRestoreAllMonsters(); if (pButton) { pApi.ui.setMenuButton(null); pButton = ""; } return; }
+    const g = pApi.game.raw(); if (!g) { pPanel?.close(); pDetachHud(); pDetachCharHooks(); pRestoreAllMonsters(); if (pButton) { pApi.ui.setMenuButton(null); pButton = ""; } return; }
     if (g !== pGame) {
-      pDetachQuest(); pDetachStep(); pRestoreAllMonsters(); pRefreshAll(); for (const actor of pActors) pCastAdjust(actor, true);
+      pDetachQuest(); pDetachStep(); pDetachHud(); pDetachCharHooks(); pRestoreAllMonsters(); pRefreshAll(); for (const actor of pActors) pCastAdjust(actor, true);
       for (const hook of pGameHooks.reverse()) { try { hook.restore(); } catch (_) {} }
       pGameHooks = []; pActors.clear(); pGame = null; pWorld = null; pInstall(g);
-    }
+    } else { pAttachHud(g); pPatchMiniAction(g.hud); }
     if (ctx.inRun && g.world && pWorld !== g.world) pStartWorld();
     else if (ctx.inRun && g.world && pQuest !== (g.world.quests || null)) pAttachQuest();
     if (!ctx.inRun && g.camp && pWorld) { pWrite(); pDetachQuest(); pRestoreAllMonsters(); pWorld = null; pStacks = 0; pCached.clear(); pPruneActors(); pRefreshAll(); }
@@ -495,11 +880,12 @@ export default {
       primary: pPrimary(pGame, pClass()),
       floor: { points: b?.core[3] || 0, limit: -(100 + 0.1 * (b?.core[3] || 0)), hooked: pHookedMonsters.size, hits: pFloorHits, boosted: pFloorBoosted },
       charm: pGame ? pCharm(pGame, pClass()) : null,
+      xpBar: pXpOn,
       compatibility: pFlags
     };
   },
   onUnload() {
-    pEpoch++; pPanel?.close(); pEnabled = false; pDetachQuest(); pDetachStep(); pRestoreAllMonsters(); pMainFloorPts = 0; pCached.clear();
+    pEpoch++; pPanel?.close(); pEnabled = false; pDetachQuest(); pDetachStep(); pDetachHud(); pDetachCharHooks(); pRestoreAllMonsters(); pMainFloorPts = 0; pCached.clear();
     pRefreshAll(); for (const actor of pActors) pCastAdjust(actor, true);
     for (const hook of pGameHooks.reverse()) { try { hook.restore(); } catch (_) {} }
     pGameHooks = []; pActors.clear(); pConvertMap = null; pWrite(); pApi?.ui.setMenuButton(null); pApi?.ui.notice([]); pGame = null; pData = null; pReady = null; pButton = "";

@@ -491,6 +491,188 @@ console.log("✔ 三個 mod 清單、save: shared、無精華設定、allowHardc
   console.log("✔ 頭目連戰（10 隻同場、休息、倍率/血量%、無限波、失敗跳過、獎勵與遷移）通過");
 }
 
+// 4f. 頭目連戰：固定世界之石大殿（地面、佈景、燈光、地名、小地圖、音樂、不改 world.act、其他局不受影響、載入失敗退回、停用還原、避開障礙）
+{
+  assert.equal(bossRush.manifest.version, "2.1.0");
+  assert.ok(bossRush.manifest.permissions.includes("game"));
+  for (const [lang, lines] of Object.entries(bossRush.manifest.guide)) {
+    assert.ok(lines.length >= 1 && lines.length <= 12, `guide.${lang} 行數超過上限`);
+    assert.ok(lines.every((l) => [...l].length <= 200), `guide.${lang} 有超過 200 字的行`);
+  }
+  assert.ok(bossRush.manifest.guide["zh-TW"].some((l) => l.includes("世界之石大殿")));
+  assert.ok(bossRush.manifest.guide.en.some((l) => /Worldstone Chamber/i.test(l)));
+
+  const makeChamberGame = ({ hasFloor = true, hasScenery = true, preloadOk = true, obstacles = [] } = {}) => {
+    const calls = { ground: [], scenery: [], sceneryActs: [], lights: [], automap: [], banners: [], music: [], ambience: [], origUpdate: 0, origIntro: 0 };
+    const origTerrain = { area: { name: "Blood Moor", floor: "blood-moor", scenery: "moor" }, start: 0, end: 180, act: 0, index: 0 };
+    const origLightFn = () => 0xd0d0d0;
+    const loadedMap = new Map();
+    const setsMap = new Map();
+    const g = makeFakeGame();
+    g.world.act = 0;
+    g.world.merc = { x: 100, y: 100, radius: 14 };
+    g.world.player.radius = 14;
+    g.terrain = { stretch: origTerrain, here: origTerrain, border: null };
+    g.director.here = { name: "Blood Moor", end: 180 };
+    g.floorOf = (a) => a.floor;
+    g.ground = {
+      area: "blood-moor",
+      shown: "blood-moor",
+      floors: { manifest: hasFloor ? { "blood-moor": {}, "worldstone-keep": {} } : { "blood-moor": {} }, loaded: loadedMap },
+      has: (id) => (id === "worldstone-keep" ? hasFloor : true),
+      preload(id) { loadedMap.set(id, Promise.resolve(preloadOk ? { id } : null)); },
+      setArea(id) {
+        calls.ground.push(id);
+        this.area = id;
+        this.shown = id === "worldstone-keep" && !preloadOk ? "blood-moor" : id;
+        return Promise.resolve(this.shown === id);
+      },
+    };
+    g.scenery = {
+      setName: "moor",
+      act: 0,
+      set: { ok: true },
+      obstacles,
+      assets: { manifest: { sets: hasScenery ? { moor: {}, keep: {} } : { moor: {} } }, sets: setsMap },
+      areaLights: [{}, {}, {}, {}, { "worldstone chamber": { intensity: 40, red: 255, green: 255, blue: 255 } }],
+      preload(id) { setsMap.set(id, Promise.resolve(preloadOk ? { id } : null)); },
+      reset(w, id) { calls.scenery.push(id); calls.sceneryActs.push(w.act); this.setName = id; this.act = w.act; this.set = { id }; return Promise.resolve(); },
+      setAct(w, id) { return this.reset(w, id); },
+      blocked(x, y, r) { return this.obstacles.some((o) => Math.hypot(x - o.x, (y - o.y) * 2) < (o.kind.block || 0) + r); },
+      openSpot(x, y, r) {
+        let nx = x;
+        while (this.blocked(nx, y, r)) nx += 10;
+        return { x: nx, y };
+      },
+      reachableSpot(x, y, _ref, r) { return this.openSpot(x, y, r); },
+    };
+    g.world.clearOfProps = (x, y, r, ref) => (ref ? g.scenery.reachableSpot(x, y, ref, r) : g.scenery.openSpot(x, y, r));
+    g.lighting = {
+      target: origLightFn,
+      enter(fn) { this.target = fn; calls.lights.push(typeof fn === "function" ? fn(0) : null); },
+    };
+    g.automap = { reset(w) { calls.automap.push(w); } };
+    g.hud = { banner(text, kind, opts) { calls.banners.push([text, kind, opts]); } };
+    g.updateTerrain = () => { calls.origUpdate++; };
+    g.introduceAct = () => { calls.origIntro++; };
+    g.enterAct = () => origTerrain;
+    g._calls = calls;
+    g._origTerrain = origTerrain;
+    g._origLightFn = origLightFn;
+    return g;
+  };
+
+  const makeChamberLoader = (g) => {
+    const wrapped = [];
+    const hooksKit = {
+      wrapMethod(obj, name, make) {
+        const orig = obj[name];
+        const fn = make(orig);
+        obj[name] = fn;
+        const h = { restore() { if (obj[name] === fn) obj[name] = orig; } };
+        wrapped.push(h);
+        return h;
+      },
+      inChain: () => false,
+    };
+    const root = { __d2autobotGame: g, __d2gameBuild: "20261224.1", __d2hooksKit: hooksKit, sessionStorage: { getItem: () => null }, document: null };
+    const loader = modsLib.createModLoader({
+      root,
+      manualLoop: true,
+      gameUrl: "http://local/assets/Game-TEST.js",
+      readSource: async () => `import{z_ as _l,R_ as Xn}from"./itemArt-TEST.js";`,
+      importModule: async (url) => {
+        if (/itemArt-TEST\.js/.test(url)) {
+          return {
+            z_: (track) => g._calls.music.push(track),
+            R_: (area, act) => g._calls.ambience.push([area, act]),
+          };
+        }
+        throw new Error("unexpected import: " + url);
+      },
+    });
+    return { loader, root };
+  };
+
+  // (4f-1) 正常切換、音樂環境音、不改 world.act、擋住 updateTerrain/introduceAct、停用完全還原
+  pendingTests.push((async () => {
+    const tick = () => new Promise((r) => setTimeout(r, 10));
+    const obstacles = [{ x: 0, y: 0, kind: { block: 20 } }];
+    const g = makeChamberGame({ obstacles });
+    const { loader } = makeChamberLoader(g);
+    const r = loader.load([{ ...bossRush, settings: { bossesPerWave: 2, waves: 2 } }]);
+    assert.equal(r.ok, true);
+    loader.pump(10);
+    await tick();
+    await tick();
+    loader.pump(100);
+    assert.equal(g.terrain.here.area.name, "Worldstone Chamber");
+    assert.equal(g.director.here.name, "Worldstone Chamber");
+    assert.equal(g.ground.area, "worldstone-keep");
+    assert.equal(g.ground.shown, "worldstone-keep");
+    assert.equal(g.scenery.setName, "keep");
+    assert.equal(g._calls.sceneryActs[0], 4, "scenery.reset 時須以第 5 章載入火盆與神殿");
+    assert.equal(g.world.act, 0, "world.act 不可被修改");
+    assert.equal(g._calls.lights.at(-1), (105 << 16) | (105 << 8) | 105);
+    assert.ok(g._calls.automap.length >= 1, "應重設小地圖");
+    assert.ok(g._calls.banners.some((b) => b[0] === "Worldstone Chamber" && b[2]?.key === "area"));
+    assert.deepEqual(g._calls.music.slice(-1), ["act5"]);
+    assert.deepEqual(g._calls.ambience.slice(-1), [["Worldstone Chamber", 4]]);
+    assert.ok(!g.scenery.blocked(g.world.player.x, g.world.player.y, 14), "玩家不可卡在障礙物內");
+    // updateTerrain / introduceAct 在頭目連戰世界不可改回原本的地圖或音樂
+    g.updateTerrain(1);
+    assert.equal(g._calls.origUpdate, 0);
+    g.introduceAct(0);
+    assert.equal(g._calls.origIntro, 0);
+    // 頭目若出生在障礙物上，須移至走得到的空地
+    const trapped = { x: 0, y: 0, radius: 24, dead: false, rank: "boss" };
+    g.world.enemies.push(trapped);
+    const diag = loader.diagnostics()["community.boss-rush"];
+    assert.equal(diag.chamber, "Worldstone Chamber");
+    assert.equal(diag.chamberFloor, "worldstone-keep");
+    // 停用後完全還原
+    loader.unloadAll("test");
+    assert.equal(g.terrain.here.area.name, "Blood Moor");
+    assert.equal(g.director.here.name, "Blood Moor");
+    assert.equal(g.ground.area, "blood-moor");
+    assert.equal(g.scenery.setName, "moor");
+    assert.equal(g.lighting.target, g._origLightFn);
+    assert.deepEqual(g._calls.ambience.slice(-1), [[null, undefined]]);
+    assert.deepEqual(g._calls.music.slice(-1), ["act1"]);
+    loader.destroy();
+
+    // (4f-2) 素材清單缺漏或載入失敗時維持原本的地圖
+    for (const opts of [{ hasFloor: false }, { hasScenery: false }, { preloadOk: false }]) {
+      const gf = makeChamberGame(opts);
+      const { loader: lf } = makeChamberLoader(gf);
+      lf.load([{ ...bossRush, settings: { bossesPerWave: 1, waves: 1 } }]);
+      lf.pump(10);
+      await tick();
+      await tick();
+      assert.equal(gf.terrain.here.area.name, "Blood Moor", `失敗條件 ${JSON.stringify(opts)} 應維持原本的地圖`);
+      assert.equal(gf.ground.area, "blood-moor");
+      assert.equal(gf.scenery.setName, "moor");
+      assert.equal(lf.diagnostics()["community.boss-rush"].chamberFailed, true);
+      lf.destroy();
+    }
+
+    // (4f-3) 其他模式（非頭目連戰世界）不受影響
+    const gn = makeChamberGame();
+    const { loader: ln, root: rn } = makeChamberLoader(gn);
+    rn.__d2waypoint = { isModWorld: () => false };
+    ln.load([{ ...bossRush, settings: { bossesPerWave: 1, waves: 1 } }]);
+    ln.pump(10);
+    await tick();
+    gn.updateTerrain(1);
+    gn.introduceAct(0);
+    assert.equal(gn.terrain.here.area.name, "Blood Moor");
+    assert.equal(gn._calls.origUpdate, 1);
+    assert.equal(gn._calls.origIntro, 1);
+    ln.destroy();
+    console.log("✔ 頭目連戰世界之石大殿（切換、音樂、不改 act、失敗退回、停用還原、不影響其他局）通過");
+  })());
+}
+
 // 隊友台詞：三種語言都有、長度放得進對話框；抱怨裝備時照身上真的空格說
 {
   const vm = require("node:vm"), src = readMod("party").source.replace("export default", "globalThis.mod =") + "\n;globalThis.__t={LINES,CLASS_LINES,FIGHT_TALK,CAMP_TALK,SLOTS,CLASSES,gearLines,use:(c)=>{crew=c}};";

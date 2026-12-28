@@ -2,7 +2,7 @@
 // 用法：node tools/sync-docs.cjs [官網 mods.html]；加 --check 只檢查、不寫檔（不一致就結束碼 1）
 "use strict";
 const fs = require("node:fs"), path = require("node:path");
-const ROOT = path.resolve(__dirname, ".."), ORDER = ["party", "paragon", "daily-quests", "boss-rush", "endless-mode"];
+const ROOT = path.resolve(__dirname, ".."), ORDER = ["party", "paragon", "camp-town", "daily-quests", "boss-rush", "endless-mode"];
 const mods = () => ORDER.map((m) => JSON.parse(fs.readFileSync(path.join(ROOT, "mods", m, "mod.json"), "utf8")));
 const between = (text, from, to, body, where) => {
   const a = text.indexOf(from), b = text.indexOf(to, a + from.length);

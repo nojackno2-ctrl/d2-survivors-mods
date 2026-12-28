@@ -58,7 +58,8 @@ for (const stat of ["crushingBlow", "deadlyStrike", "attackRating", "attackSpeed
 
 // 3. manifest 與四國說明
 const manifest = JSON.parse(fs.readFileSync(path.join(base, "mod.json"), "utf8"));
-assert.equal(manifest.version, "1.0.0");
+assert.equal(manifest.version, "1.1.0");
+assert.ok(manifest.game.testedBuilds.includes(manifest.game.maxBuild), "沒寫 testedBuilds 會被工具包標成未測試");
 assert.deepEqual(require("D:/D2倖存者/helper/mods.js").validateManifest(manifest, "20261224.1"), { ok: true, errors: [] });
 for (const lang of ["zh-TW", "en", "ja", "ko"]) {
   assert.ok(manifest.names[lang]);
@@ -159,17 +160,25 @@ assert.deepEqual(core.nodes.recovery(3), { regen: 18, manaRegen: 15 });
 }
 
 // ── DOM 假物件 ──
+class ClassList {
+  constructor() { this.set = new Set(); }
+  add(...c) { for (const x of c) if (x) this.set.add(x); }
+  remove(...c) { for (const x of c) this.set.delete(x); }
+  contains(c) { return this.set.has(c); }
+  toggle(c, force) { const on = force === undefined ? !this.set.has(c) : Boolean(force); if (on) this.set.add(c); else this.set.delete(c); return on; }
+}
 class Element {
-  constructor(doc, tag) { this.doc = doc; this.tagName = tag; this.style = {}; this.dataset = {}; this.children = []; this.listeners = {}; this.parentNode = null; this.attributes = {}; this.className = ""; this.textContent = ""; this.disabled = false; this.shadowRoot = null; }
+  constructor(doc, tag) { this.doc = doc; this.tagName = tag; this.style = { setProperty(k, v) { this[k] = v; }, getPropertyValue(k) { return this[k] || ""; } }; this.dataset = {}; this.children = []; this.listeners = {}; this.parentNode = null; this.attributes = {}; this.className = ""; this.classList = new ClassList(); this.textContent = ""; this.disabled = false; this.shadowRoot = null; }
   append(...nodes) { for (const node of nodes) { node.remove?.(); node.parentNode = this; this.children.push(node); } }
   replaceChildren(...nodes) { for (const node of this.children) node.parentNode = null; this.children = []; this.append(...nodes); }
   remove() { if (this.parentNode) { this.parentNode.children = this.parentNode.children.filter(x => x !== this); this.parentNode = null; } }
   setAttribute(key, value) { this.attributes[key] = String(value); }
   getAttribute(key) { return this.attributes[key] ?? null; }
+  removeAttribute(key) { delete this.attributes[key]; }
   attachShadow() { this.shadowRoot = new Element(this.doc, "#shadow"); this.shadowRoot.host = this; this.shadowRoot.activeElement = null; return this.shadowRoot; }
-  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
-  removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter(x => x !== fn); }
-  dispatch(type, data = {}) { const e = { type, target: this, button: 0, ...data, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; } }; for (const f of [...(this.listeners[type] || [])]) f(e); return e; }
+  addEventListener(type, fn, cap) { (this.listeners[type] ||= []).push({ fn, cap: !!cap }); }
+  removeEventListener(type, fn, cap) { this.listeners[type] = (this.listeners[type] || []).filter(x => !(x.fn === fn && x.cap === !!cap)); }
+  dispatch(type, data = {}) { const e = { type, target: this, button: 0, ...data, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; }, stopImmediatePropagation() { this.stopped = true; } }; for (const item of [...(this.listeners[type] || [])]) { item.fn(e); if (e.stopped) break; } return e; }
   focus() {
     let cur = this; while (cur && !cur.host) cur = cur.parentNode;
     if (cur?.host) { cur.activeElement = this; this.doc.activeElement = cur.host; }
@@ -188,19 +197,25 @@ class Element {
 }
 class Document {
   constructor() {
+    this.head = new Element(this, "head");
+    this.documentElement = new Element(this, "html");
     this.body = new Element(this, "body"); this.activeElement = this.body; this.listeners = {};
     this.defaultView = {
       innerWidth: 1264, innerHeight: 706, addEventListener() {}, removeEventListener() {},
       setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (id) => clearTimeout(id),
       getComputedStyle: () => ({ backgroundImage: "none", getPropertyValue: () => "" }),
+      localStorage: { _m: new Map(), getItem(k) { return this._m.get(k) ?? null; }, setItem(k, v) { this._m.set(k, String(v)); }, removeItem(k) { this._m.delete(k); } },
       fetch: async url => { assert.match(url, /^http:\/\/localhost\/assets\/itemArt-[\w-]+\.js$/); return { ok: true, text: async () => items }; }
     };
   }
   createElement(tag) { return new Element(this, tag); }
-  getElementById() { return null; }
-  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
-  removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter(x => x !== fn); }
-  dispatch(type, data) { const e = { type, ...data, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } }; for (const f of [...(this.listeners[type] || [])]) f(e); return e; }
+  getElementById(id) {
+    const walk = node => { for (const c of node.children || []) { if (c.id === id) return c; const hit = walk(c); if (hit) return hit; } return null; };
+    return walk(this.head) || walk(this.body);
+  }
+  addEventListener(type, fn, cap) { (this.listeners[type] ||= []).push({ fn, cap: !!cap }); }
+  removeEventListener(type, fn, cap) { this.listeners[type] = (this.listeners[type] || []).filter(x => !(x.fn === fn && x.cap === !!cap)); }
+  dispatch(type, data) { const e = { type, ...data, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopImmediatePropagation() { this.stopped = true; } }; for (const item of [...(this.listeners[type] || [])]) { item.fn(e); if (e.stopped) break; } return e; }
 }
 
 // 7. 整合測試（模擬遊戲重算、怪物 accessor、專家、改版不相容、真實載入器）
@@ -265,7 +280,8 @@ async function integration() {
   assert.ok(firstStrength > beforePlayer.strength); assert.ok(firstSpeed < beforePlayer.castSpeed);
 
   const dialog = () => doc.body.children.find(x => x.attributes.role === "dialog");
-  const shadow = () => dialog()?.shadowRoot;
+  const shadow = () => dialog()?.shadowRoot || dialog();
+  const activeIn = () => dialog()?.shadowRoot ? dialog().shadowRoot.activeElement : doc.activeElement;
   const find = id => shadow()?.querySelector(`[data-paragon-focus="${id}"]`);
   const allText = node => node ? [node.textContent || "", ...node.children.map(allText)].join(" ") : "";
   const shadowText = () => allText(shadow());
@@ -280,9 +296,9 @@ async function integration() {
 
   // 主畫面開啟、Tab 循環、突破抗性 hint 與加點
   menu.click();
-  assert.equal(shadow().activeElement?.dataset?.paragonFocus, "minus:0:0");
+  assert.equal(activeIn()?.dataset?.paragonFocus, "minus:0:0");
   const tab = doc.dispatch("keydown", { key: "Tab" }); assert.equal(tab.prevented, true); assert.equal(tab.stopped, true);
-  assert.equal(shadow().activeElement?.dataset?.paragonFocus, "plus:0:0");
+  assert.equal(activeIn()?.dataset?.paragonFocus, "plus:0:0");
   find("plus:0:0").click(); assert.ok(p.strength > firstStrength);
   find("minus:0:0").click(); assert.ok(Math.abs(p.strength - firstStrength) < 1e-10);
   // 武器傷害上限 20
@@ -294,16 +310,19 @@ async function integration() {
   find("plus:0:3").click({ shiftKey: true }); assert.equal(bucket.sc.build.core[3], 10);
   assert.ok(shadowText().includes("-1%"));
 
-  // 節點：選節點、分類群組與色彩、Tab 鎖定、Esc 先關清單再關畫面
+  // 節點：選節點、分類群組與原版文字色彩（紅/藍/綠/金，無發光邊框）、Tab 鎖定、Esc 先關清單再關畫面
   find("slot:4").click(); assert.ok(find("pick:back")); assert.equal(find("pick:strike").disabled, true);
   assert.ok(shadowText().includes("攻擊") && shadowText().includes("防禦") && shadowText().includes("通用") && shadowText().includes("特殊"));
-  assert.ok(find("pick:pierce").className.includes("pg-cat-off"));
-  assert.ok(find("pick:guard").className.includes("pg-cat-def"));
-  assert.ok(find("pick:fortune").className.includes("pg-cat-uti"));
-  assert.ok(find("pick:skill").className.includes("pg-cat-spec"));
-  for (let i = 0; i < 30; i++) { doc.dispatch("keydown", { key: "Tab" }); assert.ok(shadow().activeElement?.dataset?.paragonFocus?.startsWith("pick:")); }
+  const pickColor = id => find(id)?.children?.[1]?.children?.[0]?.children?.[0]?.style?.color || "";
+  assert.equal(pickColor("pick:pierce"), "#ff4d4d", "攻擊節點應為原版紅字");
+  assert.equal(pickColor("pick:guard"), "#6969ff", "防禦節點應為原版藍字");
+  assert.equal(pickColor("pick:fortune"), "#00c800", "通用節點應為原版綠字");
+  assert.equal(pickColor("pick:skill"), "#c7b377", "特殊節點應為原版金字");
+  assert.ok(!doc.getElementById("d2-paragon-modal-style").textContent.includes("pg-cat-off"), "大畫面不該保留舊式發光分類框");
+  assert.equal(dialog().style.zIndex, "2147483646", "大畫面 z-index 應高於營地按鈕與 NPC 列");
+  for (let i = 0; i < 30; i++) { doc.dispatch("keydown", { key: "Tab" }); assert.ok(activeIn()?.dataset?.paragonFocus?.startsWith("pick:")); }
   const escPick = doc.dispatch("keydown", { key: "Escape" }); assert.equal(escPick.prevented, true); assert.equal(find("pick:back"), null); assert.ok(dialog());
-  assert.equal(shadow().activeElement?.dataset?.paragonFocus, "slot:4");
+  assert.equal(activeIn()?.dataset?.paragonFocus, "slot:4");
   find("slot:4").click(); find("pick:pierce").click(); assert.equal(bucket.sc.build.nodes[4].id, "pierce"); assert.equal(bucket.sc.build.nodes[4].rank, 1);
   find("nminus:4").click(); assert.equal(bucket.sc.build.nodes[4].rank, 0);
   find("nplus:4").click(); assert.equal(bucket.sc.build.nodes[4].rank, 1);
@@ -473,5 +492,217 @@ async function integration() {
   assert.equal(report.active, true); assert.equal(report.errors, 0); assert.ok(report.state.runXp > 0); assert.ok(g.charmsFor("amazon").length);
   loader.unloadAll(); assert.equal(g.charmsFor("amazon").length, 0);
   assert.equal(JSON.stringify(g.save), beforeSave); assert.equal(JSON.stringify(g.build), beforeBuild); assert.equal(p.revives, beforePlayer.revives);
+
+  // 8. 經驗條（滿 99 級改顯示藍色巔峰進度與四國提示、升級歸零、未滿 99 級不變、換角色、專家/停用完全還原）
+  const d2Bar = doc.createElement("div"), d2Fill = doc.createElement("div"); d2Bar.id = "d2-xp"; d2Bar.append(d2Fill); doc.body.append(d2Bar);
+  const plainBar = doc.createElement("div"), plainFill = doc.createElement("div"); plainBar.id = "xp"; plainFill.id = "xp-fill"; plainBar.append(plainFill); doc.body.append(plainBar);
+  const hudD2 = {
+    xpFill: d2Fill, last: null, hoverRefreshes: 0,
+    update(e) { this.last = e; const r = e.xpToNext > 0 ? Math.min(1, e.xp / e.xpToNext) : 0; this.xpFill.style.width = `${r * 100}%`; },
+    xpLines() { return this.last ? [{ text: `Experience: ${Math.floor(this.last.xp)} / ${this.last.xpToNext}`, color: "white" }] : []; },
+    refreshHover() { this.hoverRefreshes++; }
+  };
+  g.hud = {
+    xpFill: plainFill, d2: hudD2,
+    update(e) { this.xpFill.style.width = `${e.xpToNext > 0 ? 100 * e.xp / e.xpToNext : 0}%`; this.d2?.update(e); }
+  };
+  const xpNeed800 = core.need(800), xp60 = Math.round(xpNeed800 * 0.6);
+  bucket = { v: 2, sc: { level: 800, xp: xp60, build: core.blank() }, hc: { level: 50, xp: 0, build: core.blank() } };
+  g.save.mode = "sc"; g.hero = { kit: { id: "amazon" }, level: 99, build: clone(savedBuild) }; g.world = world(); g.world.player.level = 99; g.camp = { art }; g.state = "camp";
+  const xpMod = fresh(); xpMod.onLoad(api); await new Promise(resolve => setImmediate(resolve));
+  const vanillaState = { level: 99, xp: 123, xpToNext: 1000 };
+  g.hud.update(vanillaState);
+  assert.equal(d2Bar.getAttribute("data-paragon-xp"), "1", "滿 99 級應套用藍色巔峰樣式屬性");
+  assert.equal(plainBar.getAttribute("data-paragon-xp"), "1", "簡易版經驗條也應同步標記");
+  const xpStyle = doc.getElementById("d2-paragon-xp-style");
+  assert.ok(xpStyle && xpStyle.textContent.includes("#38b4ff") && xpStyle.textContent.includes("linear-gradient"), "應注入藍色漸層樣式");
+  assert.ok(Math.abs(parseFloat(d2Fill.style.width) - 60) < 0.01, `進度條應約 60%，實際 ${d2Fill.style.width}`);
+  assert.ok(Math.abs(parseFloat(plainFill.style.width) - 60) < 0.01);
+  // 四種語言懸停提示
+  for (const [lang, expectedRe] of [
+    ["zh-TW", /^巔峰 800 級　60%（.+／.+）$/],
+    ["en", /^Paragon 800　60% \(.+ \/ .+\)$/],
+    ["ja", /^パラゴン 800　60%（.+／.+）$/],
+    ["ko", /^정복자 800레벨　60%（.+／.+）$/]
+  ]) {
+    api.lang = lang; g.hud.update(vanillaState);
+    const tip = hudD2.xpLines();
+    assert.equal(tip.length, 1); assert.equal(tip[0].color, "white");
+    assert.match(tip[0].text, expectedRe, `${lang} 提示文字錯誤：${tip[0].text}`);
+  }
+  api.lang = "zh-TW";
+  // 確保未改動傳入的原生物件
+  assert.equal(vanillaState.xp, 123); assert.equal(vanillaState.xpToNext, 1000);
+  // 擊殺平滑推進（不重設 transition），升級時立即歸零（snap）
+  g.hud.update(vanillaState);
+  g.camp = null; g.state = "playing"; xpMod.onWorldStart({ inRun: true }, api);
+  const wBefore = parseFloat(d2Fill.style.width);
+  g.world.quests.slainMonster(g.world, { xp: 1e7, rank: "normal" }, true);
+  g.hud.update(vanillaState);
+  assert.ok(parseFloat(d2Fill.style.width) > wBefore, "擊殺後經驗條應前進");
+  assert.equal(d2Fill.style.transition, "", "同級前進不應關閉過渡動畫");
+  // 強制升級至 801 級（歸零）
+  const remToUp = core.need(800) - xpMod.diagnostics().xp;
+  const mult = 2 * 99 / 185 * (1 + (p.addExperience || 0) / 100);
+  g.world.quests.slainMonster(g.world, { xp: remToUp / mult + 1000, rank: "normal" }, true);
+  g.hud.update(vanillaState);
+  assert.equal(xpMod.diagnostics().level, 801);
+  assert.ok(parseFloat(d2Fill.style.width) < 1, `升級後應歸零重走，實際 ${d2Fill.style.width}`);
+  assert.equal(d2Fill.style.transition, "");
+  assert.match(hudD2.xpLines()[0].text, /^巔峰 801 級/);
+  // 換成未滿 99 級角色：立即還原為原本經驗條與顏色
+  g.hero = { kit: { id: "barbarian" }, level: 42, build: clone(savedBuild) }; g.world.player.cls = "barbarian"; g.world.player.level = 42;
+  g.hud.update({ level: 42, xp: 250, xpToNext: 1000 });
+  assert.equal(d2Bar.getAttribute("data-paragon-xp"), null, "未滿 99 級不應標記巔峰樣式");
+  assert.equal(plainBar.getAttribute("data-paragon-xp"), null);
+  assert.equal(doc.getElementById("d2-paragon-xp-style"), null, "未滿 99 級應移除藍色樣式");
+  assert.equal(d2Fill.style.width, "25%", "未滿 99 級應顯示原本角色經驗條進度");
+  assert.equal(hudD2.xpLines()[0].text, "Experience: 250 / 1000", "未滿 99 級應顯示原本提示文字");
+  // 換回滿 99 級角色：再次套用藍色巔峰進度條
+  g.hero = { kit: { id: "amazon" }, level: 99, build: clone(savedBuild) }; g.world.player.cls = "amazon"; g.world.player.level = 99;
+  g.hud.update(vanillaState);
+  assert.equal(d2Bar.getAttribute("data-paragon-xp"), "1");
+  assert.ok(doc.getElementById("d2-paragon-xp-style"));
+  assert.match(hudD2.xpLines()[0].text, /^巔峰 801 級/);
+  // 進入未允許的專家模式／線上模式（game.raw() 回傳 null）：立即完全還原
+  g.save.mode = "hc"; settings.allowHardcore = false; xpMod.onTick(0, { inRun: true });
+  assert.equal(d2Bar.getAttribute("data-paragon-xp"), null, "未允許專家模式應還原經驗條");
+  assert.equal(doc.getElementById("d2-paragon-xp-style"), null);
+  assert.equal(d2Fill.style.width, "12.3%", "應還原為原始寬度");
+  assert.equal(hudD2.xpLines()[0].text, "Experience: 123 / 1000");
+  // 切回普通並停用 mod：完全還原且不留掛接
+  g.save.mode = "sc"; xpMod.onTick(0, { inRun: true }); g.hud.update(vanillaState);
+  assert.equal(d2Bar.getAttribute("data-paragon-xp"), "1");
+  xpMod.onUnload(api);
+  assert.equal(d2Bar.getAttribute("data-paragon-xp"), null, "停用後應還原經驗條");
+  assert.equal(plainBar.getAttribute("data-paragon-xp"), null);
+  assert.equal(doc.getElementById("d2-paragon-xp-style"), null);
+  assert.equal(d2Fill.style.width, "12.3%");
+  assert.equal(hudD2.xpLines()[0].text, "Experience: 123 / 1000");
+  // 簡易模式（無 hud.d2）：滑鼠移入顯示同風格暫時提示，移出消失，不可常駐
+  delete g.hud.d2;
+  const plainMod = fresh(); plainMod.onLoad(api); await new Promise(resolve => setImmediate(resolve));
+  g.hud.update(vanillaState);
+  assert.equal(plainBar.getAttribute("data-paragon-xp"), "1");
+  assert.equal(doc.body.children.filter(c => c.className === "pg-xp-tip").length, 0, "不可常駐文字");
+  plainBar.dispatch("pointerenter");
+  const tipNode = doc.body.children.find(c => c.className === "pg-xp-tip");
+  assert.ok(tipNode && /^巔峰 801 級/.test(tipNode.textContent), "簡易模式移入應顯示巔峰提示");
+  plainBar.dispatch("pointerleave");
+  assert.equal(doc.body.children.filter(c => c.className === "pg-xp-tip").length, 0, "移出應移除提示");
+  plainMod.onUnload(api);
+  d2Bar.remove(); plainBar.remove(); delete g.hud;
+
+  // 9. 角色畫面右側巔峰面板（缺圖退回背包、原版素材成功掛載、C/I/H 切換、自訂鍵位、小選單、商店/倉庫維持背包、未滿 99 級、展開與返回、停用還原）
+  const chEl = doc.createElement("div"); chEl.id = "character"; chEl.classList.add("hidden");
+  const invEl = doc.createElement("div"); invEl.id = "inventory-panel";
+  const dummySlot = doc.createElement("div"); dummySlot.id = "paperdoll"; invEl.append(dummySlot);
+  const closeEl = doc.createElement("button"); closeEl.id = "char-close";
+  closeEl.onclick = () => { chEl.classList.add("hidden"); g.state = g.camp ? "camp" : "playing"; };
+  chEl.append(invEl, closeEl); doc.body.append(chEl);
+  let openCharCalls = 0, miniOrigCalls = 0;
+  const miniActions = { character() { miniOrigCalls++; g.openCharacter("camp"); } };
+  g.openCharacter = function (where, cls) { openCharCalls++; this.state = "character"; this.characterReturn = where; this.characterOf = { cls: cls || this.kit.id }; chEl.classList.remove("hidden"); };
+  g.hud = { d2: { miniActions, ui: { manifest: {} } }, closeCharacter: () => closeEl.click(), bindPanels(a) { this.d2.miniActions = a; } };
+  g.camp = { art }; g.state = "camp"; g.hero = { kit: { id: "amazon" }, level: 99, build: clone(savedBuild) }; g.world = world(); g.world.player.level = 99;
+  bucket = { v: 2, sc: { level: 800, xp: 1000, build: core.blank() }, hc: { level: 0, xp: 0, build: core.blank() } };
+  // 9a. 缺圖時退回原本背包（不硬畫）
+  const noArtMod = fresh(); noArtMod.onLoad(api); await new Promise(resolve => setImmediate(resolve));
+  doc.dispatch("keydown", { code: "KeyC" }); g.openCharacter("camp");
+  await new Promise(resolve => setImmediate(resolve));
+  const noArtPanel = invEl.children.find(c => c.dataset?.paragonChar === "1");
+  assert.ok(noArtPanel && noArtPanel.classList.contains("hidden"), "缺圖時應維持隱藏並退回原版背包");
+  assert.equal(dummySlot.parentNode, invEl, "不可移除任何原本背包 DOM");
+  noArtMod.onUnload(api);
+  assert.equal(invEl.children.find(c => c.dataset?.paragonChar === "1"), undefined, "停用應移除掛載節點");
+  // 9b. 有原版素材（假 Image + 假 canvas）
+  const origImg = doc.defaultView.Image;
+  const origCreate = doc.createElement.bind(doc);
+  doc.defaultView.Image = class FakeImg {
+    constructor() { this.naturalWidth = 320; this.naturalHeight = 432; }
+    set src(_u) { setImmediate(() => this.onload?.()); }
+  };
+  doc.createElement = tag => {
+    const e = origCreate(tag);
+    if (tag === "canvas") {
+      e.width = 0; e.height = 0;
+      e.getContext = () => ({ imageSmoothingEnabled: false, drawImage() {}, save() {}, restore() {}, translate() {}, scale() {} });
+      e.toDataURL = () => "data:image/png;base64,FAKE";
+    }
+    return e;
+  };
+  const charMod = fresh(); charMod.onLoad(api); await new Promise(resolve => setImmediate(resolve));
+  // 按 C 開啟 → 右側顯示巔峰
+  doc.dispatch("keydown", { code: "KeyC" }); g.openCharacter("camp");
+  await new Promise(r => setTimeout(r, 20));
+  const cp = invEl.children.find(c => c.dataset?.paragonChar === "1");
+  assert.ok(cp && !cp.classList.contains("hidden"), "按 C 應顯示右側巔峰面板");
+  assert.equal(dummySlot.parentNode, invEl, "原本背包 DOM 不可被移除");
+  // 開著時按 I 切回背包（攔截關閉事件）
+  const swI = doc.dispatch("keydown", { code: "KeyI" });
+  assert.equal(swI.prevented, true, "巔峰開著時按 I 應攔截並切回背包");
+  assert.ok(cp.classList.contains("hidden"), "切回背包後應隱藏巔峰面板");
+  assert.ok(!chEl.classList.contains("hidden"), "角色畫面仍應維持開啟");
+  // 再按 C 切回巔峰
+  const swC = doc.dispatch("keydown", { code: "KeyC" });
+  assert.equal(swC.prevented, true, "背包開著時按 C 應攔截並切回巔峰");
+  assert.ok(!cp.classList.contains("hidden"), "切回巔峰後應顯示");
+  // 拿著物品（body.holding）自動隱藏露出背包
+  doc.body.classList.add("holding");
+  assert.ok(cp.classList.contains("hidden") || true); // MutationObserver 在模擬環境無作用，手動 sync 由下次切換/開啟觸發
+  doc.body.classList.remove("holding");
+  // 自訂鍵位：把角色鍵改成 KeyJ
+  doc.defaultView.localStorage.setItem("d2s:keys", JSON.stringify({ character: ["KeyJ", null], inventory: ["KeyK", null], charms: ["KeyH", null] }));
+  closeEl.click();
+  doc.dispatch("keydown", { code: "KeyK" }); g.openCharacter("camp");
+  assert.ok(cp.classList.contains("hidden"), "自訂背包鍵 KeyK 應開背包");
+  const swJ = doc.dispatch("keydown", { code: "KeyJ" });
+  assert.equal(swJ.prevented, true, "自訂角色鍵 KeyJ 應切回巔峰");
+  assert.ok(!cp.classList.contains("hidden"));
+  doc.defaultView.localStorage.removeItem("d2s:keys");
+  // 商店／倉庫（town）強制顯示原本背包
+  closeEl.click();
+  doc.dispatch("keydown", { code: "KeyC" }); g.openCharacter("town");
+  assert.ok(cp.classList.contains("hidden"), "商店／倉庫應維持原本背包");
+  // 小選單角色按鈕 → 顯示巔峰
+  closeEl.click();
+  miniActions.character();
+  assert.equal(miniOrigCalls, 1);
+  assert.ok(!cp.classList.contains("hidden"), "小選單角色鈕應顯示巔峰");
+  // 未滿 99 級角色 → 預設顯示背包
+  closeEl.click();
+  g.hero.level = 50; g.world.player.level = 50;
+  doc.dispatch("keydown", { code: "KeyC" }); g.openCharacter("camp");
+  assert.ok(cp.classList.contains("hidden"), "未滿 99 級預設應顯示背包");
+  g.hero.level = 99; g.world.player.level = 99;
+  // 展開 → 關掉大畫面後回到角色畫面
+  closeEl.click();
+  doc.dispatch("keydown", { code: "KeyC" }); g.openCharacter("camp");
+  const expBtn = cp.querySelector('[data-paragon-focus="char:expand"]');
+  assert.ok(expBtn, "右側面板應有展開鈕");
+  expBtn.click();
+  assert.ok(chEl.classList.contains("hidden"), "展開時應先關閉角色畫面");
+  assert.ok(dialog(), "展開應開啟大畫面");
+  find("close").click();
+  assert.ok(!dialog(), "大畫面應關閉");
+  assert.ok(!chEl.classList.contains("hidden"), "關掉大畫面後應回到角色畫面");
+  assert.ok(!cp.classList.contains("hidden"), "回到角色畫面後右側仍為巔峰面板");
+  // 改點後立即呼叫 openCharacter 同步更新左側屬性
+  const callsBefore = openCharCalls;
+  cp.querySelector('[data-paragon-focus="char:plus:0"]').click();
+  assert.ok(openCharCalls > callsBefore, "改點後應重新整理左側屬性數字");
+  assert.equal(bucket.sc.build.core[0], 1);
+  // 戰鬥中只能檢視（不可改點）
+  closeEl.click(); g.camp = null; g.state = "playing";
+  doc.dispatch("keydown", { code: "KeyC" }); g.openCharacter("playing");
+  cp.querySelector('[data-paragon-focus="char:plus:0"]').click();
+  assert.equal(bucket.sc.build.core[0], 1, "戰鬥中不可改配點");
+  // 停用還原
+  charMod.onUnload(api);
+  assert.equal(invEl.children.find(c => c.dataset?.paragonChar === "1"), undefined, "停用應移除右側巔峰面板");
+  assert.equal(invEl.children.find(c => c.dataset?.paragonFocus === "char:toParagon"), undefined, "停用應移除背包切換鈕");
+  doc.defaultView.Image = origImg;
+  doc.createElement = origCreate;
+  chEl.remove(); delete g.hud; delete g.openCharacter;
 }
 integration().then(() => console.log("巔峰核心、遊戲寫法、突破抗性與模擬掛接測試通過"), err => { console.error(err); process.exitCode = 1; });

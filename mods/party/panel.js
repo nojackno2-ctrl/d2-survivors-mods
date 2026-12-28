@@ -1,6 +1,6 @@
 const partyPanel = (() => {
   function create({ game, document: doc, lang, tr, wrapText }) {
-    let root = null, panel = null, d2 = null, previous = null, model = null, handlers = null, offset = 0, oldFocus = null;
+    let root = null, panel = null, d2 = null, previous = null, model = null, handlers = null, offset = 0, oldFocus = null, panelToken = null;
     const label = (tw, en) => typeof tr === "function" ? (tr(tw, tw, en) || (lang === "en" ? en : tw)) : (lang === "en" ? en : tw);
     const classes = { amazon: ["亞馬遜", "Amazon"], sorceress: ["魔法使", "Sorceress"], necromancer: ["死靈法師", "Necromancer"], paladin: ["聖騎士", "Paladin"], barbarian: ["野蠻人", "Barbarian"], druid: ["德魯伊", "Druid"], assassin: ["刺客", "Assassin"], warlock: ["Warlock", "Warlock"] };
     const className = cls => classes[cls] ? label(...classes[cls]) : (cls || "");
@@ -22,14 +22,16 @@ const partyPanel = (() => {
       if (button) return `url(${JSON.stringify(button[1] + "town/waypoint.png")})`;
       return null;
     }
+    function onOtherPanel(e) { if (root && e?.detail?.token !== panelToken) requestClose(); }
     function close() {
       if (!root) return;
+      doc.removeEventListener("d2mod:open-panel", onOtherPanel);
       doc.removeEventListener("keydown", key, true);
       doc.removeEventListener("keyup", key, true);
       doc.removeEventListener("keypress", key, true);
       d2.hideHover?.();
       if (d2.onPanelClose === nativeClose) d2.onPanelClose = previous;
-      root.remove(); root = null; panel = null;
+      root.remove(); root = null; panel = null; panelToken = null;
       oldFocus?.focus?.(); oldFocus = null;
     }
     function requestClose() { const fn = handlers?.close; close(); fn?.(); }
@@ -121,13 +123,16 @@ const partyPanel = (() => {
       if (!native || !bg || !doc?.body || typeof native.canvas !== "function" || typeof native.textButton !== "function" || typeof native.closeButton !== "function") return false;
       d2 = native; model = next; handlers = nextHandlers || {}; offset = 0; previous = d2.onPanelClose; oldFocus = doc.activeElement;
       try {
-        root = doc.createElement("div"); Object.assign(root.style, { position: "fixed", inset: "0", zIndex: "9999", pointerEvents: "auto" });
+        panelToken = "party:" + Math.random().toString(36).slice(2);
+        try { doc.dispatchEvent(new (doc.defaultView?.CustomEvent || CustomEvent)("d2mod:open-panel", { detail: { id: "party", token: panelToken } })); } catch {}
+        root = doc.createElement("div"); Object.assign(root.style, { position: "fixed", inset: "0", zIndex: "2147483647", pointerEvents: "auto" });
         root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-label", next.title || label("隊伍", "Party"));
         for (const type of ["pointerdown", "pointerup", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "touchstart", "touchend", "wheel"]) root.addEventListener(type, e => e.stopPropagation());
         const frame = doc.createElement("div"); Object.assign(frame.style, { position: "fixed", left: "50%", bottom: "0", width: "800px", height: "600px", transform: "translateX(-50%) scale(var(--ui-scale, 1))", transformOrigin: "50% 100%", imageRendering: "pixelated", pointerEvents: "none" });
         panel = doc.createElement("div"); place(panel, 80, 60, 320, 432); Object.assign(panel.style, { backgroundImage: bg, backgroundRepeat: "no-repeat", pointerEvents: "auto" });
         frame.append(panel); root.append(frame); doc.body.append(root);
         d2.onPanelClose = nativeClose;
+        doc.addEventListener("d2mod:open-panel", onOtherPanel);
         for (const type of ["keydown", "keyup", "keypress"]) doc.addEventListener(type, key, true);
         draw(); panel.querySelectorAll("[data-party-focus]")[0]?.focus(); return true;
       } catch (_) { close(); return false; }

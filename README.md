@@ -4,7 +4,7 @@
 
 《D2 Survivors》單機玩法 mod。每個 mod 各自獨立，想玩哪個就開哪個。
 
-> **必須搭配「D2 倖存者工具包」v1.2.17 以上才能使用。**
+> **必須搭配「D2 倖存者工具包」v1.2.21 以上才能使用。**
 > 官網下載：<https://d2-survivors-toolkit.nojackno2.workers.dev/>
 
 ## 怎麼安裝
@@ -44,15 +44,27 @@
 
 滿級後繼續累積巔峰經驗，在營地分配能力。
 
-- 怎麼獲得：角色滿 99 級後打怪開始累積巔峰經驗（召喚物、可破壞物與訓練模式不計算，恐怖層經驗較多）。
+- 怎麼獲得：角色滿 99 級後打怪開始累積巔峰經驗（召喚物、可破壞物與訓練模式不計算，恐怖層經驗較多）；下方經驗條會改為藍色顯示巔峰進度，移上去可看詳情。
 - 每級自動：每升 1 級自動 +1% 魔法尋寶、+1% 金幣尋獲，無上限且不需配點。
 - 四大類：每 2 級依核心、攻擊、防禦、通用輪流給 1 點到 400 級（各 50 點）；之後每 10 級給核心 1 點。無遞減。
 - 突破抗性：每點讓怪物抗性下限降低 0.1%（從 -100% 往下延伸），需先把抗性壓到 -100% 以下才有用。
 - 傳奇節點：50／150／300／500／800 級各開啟 1 格，每 50 級得 1 階（每格最多 5 階）。依攻擊／防禦／通用／特殊上色；專家模式不提供不滅。
-- 操作方式：在營地開啟巔峰畫面，一頁即可完成配點；按住加減鈕連續調整，Shift 一次 10 點，Ctrl 一次加滿，重置需連按兩次，Esc 先關清單再關畫面。
+- 操作方式：按角色鍵（預設 C）會在右側顯示原版風格巔峰面板，按 I 切回背包、再按一次關閉；營地亦可展開大畫面。按住加減連續調整，Shift 10 點，Ctrl 加滿，重置按兩次。
 - 共用與隊友：同模式所有角色共用等級與配點，普通與專家分開（專家預設關閉）。滿 99 級隊友也會套用，主屬性依各角色配點自動決定。
 - 停用之後：加成只在 mod 開啟時有效；關閉後等級與配點會保留，原版存檔不變可接著玩。靠巔峰打下的恐怖層紀錄會保留，停用後可能打不動同一層。
 - 尋寶和金幣加成與層數加成相加，層數越高效果越不明顯。可在設定調整經驗倍率、隊友套用、升級通知與專家模式開關。
+
+### 更換營地
+
+把營地換成第 2～5 章城鎮（魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯），並可切換天氣與音樂。
+
+- 把第一章俠盜營地換成第 2～5 章的城鎮：魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯。
+- 需要你自己的電腦已安裝《暗黑破壞神 II：獄火重生》，並使用瀏覽器啟動新版工具包。
+- 第一次使用會在背景準備城鎮素材，約需十幾秒；完成前會維持原本的營地。
+- 所有功能（商店、鍛造、賭博、傭兵、重置、倉庫、傳送點）都和原本營地相同。
+- 可在設定選擇要切換的章節，以及是否跟著切換天氣與背景音樂。
+- 關掉或移除這個 mod 後，就會自動回到原本的第一章營地。
+- 不會修改或寫入任何遊戲存檔欄位；專家模式一律維持原本營地。
 
 ### 每日任務
 
@@ -72,6 +84,7 @@
 一次上場 10 隻頭目，打完一波又一波，越後面越強。
 
 - 從營地傳送點的「Mod」進入頭目連戰，場上沒有小怪。
+- 戰鬥地點固定為世界之石大殿，搭配巴爾音樂與世界之石環境音，不會改變原本章節進度或任務。
 - 每一波同時上場 10 隻頭目，從 14 種裡隨機抽，包含女伯爵、五大魔王和超級頭目，每一場的組合都不同。
 - 全部打倒後休息 5 秒再來下一波，每一波都更強。預設 5 波，波數設 0 會一直打到陣亡。
 - 每完成一波都發金幣，波次越高越多；全部打完再送一件高階獨特裝備，隨機屬性全部是最高值。
@@ -112,7 +125,7 @@ node tools/build-release.cjs  # 產生 dist/ 的發布檔與清單
 
 Single-player gameplay mods for *D2 Survivors*. Each mod stands alone, so you only turn on what you want to play.
 
-> **These mods require the D2 Survivors Toolkit v1.2.17 or later.**
+> **These mods require the D2 Survivors Toolkit v1.2.21 or later.**
 > Get it from the official site: <https://d2-survivors-toolkit.nojackno2.workers.dev/>
 
 ### Install
@@ -151,15 +164,27 @@ Invite your characters or a clone of your current class in every mode.
 
 Earn Paragon experience at maximum level and assign bonuses in camp.
 
-- How to earn: After level 99, defeat monsters to earn Paragon XP (summons, breakables, and training give none; Terror tiers yield more).
+- How to earn: After 99, defeat monsters for Paragon XP (no summons, breakables, or training; Terror yields more). The XP bar turns blue to show Paragon progress; hover for level and percent.
 - Auto per level: Each Paragon level automatically grants +1% Magic Find and +1% Gold Find with no cap.
 - Core groups: Gain 1 point every 2 levels rotating Core, Attack, Defense, Utility up to level 400 (50 each), then +1 Core every 10 levels. No diminishing returns.
 - Resist floor: Each point lowers monsters' resistance floor by 0.1% below -100%. Lower their resistance to the cap first for it to help.
 - Legendary nodes: Slots unlock at 50, 150, 300, 500, and 800. Gain 1 rank every 50 levels (max 5 per slot). Color-coded by type; Immortal is disabled in Hardcore.
-- Controls: Open in camp. Hold +/− to repeat, Shift ±10, Ctrl max. Press Reset twice to confirm. Esc closes the picker first, then the panel.
+- Controls: Character key (default C) shows the D2-style Paragon panel on the right; press I for bag, again to close, or Expand in camp. Hold +/− to repeat, Shift ±10, Ctrl max, Reset twice.
 - Shared build: All characters in a mode share level and build. Normal and Hardcore are separate. Level 99 teammates benefit; primary attribute follows each hero.
 - When disabled: Bonuses apply only while enabled. Progress remains and vanilla saves stay playable. Terror records remain, though the same tier may be harder.
 - Magic and gold find add to tier bonuses, so higher tiers see smaller relative gains. Adjust XP rate, teammates, notices, and Hardcore in settings.
+
+#### Town Camp
+
+Switch camp to Act 2-5 towns (Lut Gholein, Kurast Docks, Pandemonium Fortress, Harrogath) with optional weather and music.
+
+- Replaces the Act 1 Rogue Encampment with Act 2-5 towns: Lut Gholein, Kurast Docks, Pandemonium Fortress, and Harrogath.
+- Requires your own copy of Diablo II: Resurrected installed and the updated toolkit launched in browser mode.
+- The first time prepares town assets in the background (around 10-20 seconds); the original camp stays until ready.
+- All functions (trade, forge, gamble, mercenaries, reset, stash, waypoint) work the same as the original camp.
+- Choose the target town act and whether to switch weather and music in the mod settings.
+- Turning off or removing this mod returns you to the original Act 1 camp.
+- Never modifies or writes any save fields. Hardcore mode always uses the original camp.
 
 #### Daily Quests
 
@@ -179,6 +204,7 @@ Three demanding quests a day that count in every stage. Rewards include perfect-
 Ten bosses at once, wave after wave, each stronger than the last.
 
 - Enter from the "Mod" entry at the camp waypoint. There are no regular monsters.
+- Every run takes place in the Worldstone Chamber with Baal's music and ambience, without changing your campaign or quest progress.
 - Each wave sends in 10 bosses at once, drawn at random from 14, including the Countess, the five act bosses and the uber bosses. Every run is different.
 - Defeat them all, rest 5 seconds, then face the next, stronger wave. The default is 5 waves; set it to 0 to fight until you die.
 - Every wave pays gold, more each time. Clearing the last one also drops a high-level unique item with perfect rolls.

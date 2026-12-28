@@ -1,0 +1,188 @@
+{
+  "schema": 1,
+  "specVersion": "0.2.0",
+  "id": "community.camp-town",
+  "version": "1.0.0",
+  "authors": [
+    "Community"
+  ],
+  "stage": "script",
+  "kind": "feature",
+  "save": "shared",
+  "entry": "main.js",
+  "names": {
+    "zh-TW": "更換營地",
+    "zh-CN": "更換營地",
+    "ja": "拠点変更",
+    "ko": "캠프 변경",
+    "en": "Town Camp"
+  },
+  "descriptions": {
+    "zh-TW": "把營地換成第 2～5 章城鎮（魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯），並可切換天氣與音樂。",
+    "zh-CN": "把營地換成第 2～5 章城鎮（魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯），並可切換天氣與音樂。",
+    "ja": "拠点を第2〜5章の街（ルト・ゴーレイン、クラストの港、混沌の砦、ハロガス）に切り替え、天候と音楽も変更できます。",
+    "ko": "캠프를 2~5막 마을(루트 골레인, 쿠라스트 부두, 혼돈의 요새, 하로개스)로 바꾸고 날씨와 음악도 함께 전환합니다.",
+    "en": "Switch camp to Act 2-5 towns (Lut Gholein, Kurast Docks, Pandemonium Fortress, Harrogath) with optional weather and music."
+  },
+  "guide": {
+    "zh-TW": [
+      "把第一章俠盜營地換成第 2～5 章的城鎮：魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯。",
+      "需要你自己的電腦已安裝《暗黑破壞神 II：獄火重生》，並使用瀏覽器啟動新版工具包。",
+      "第一次使用會在背景準備城鎮素材，約需十幾秒；完成前會維持原本的營地。",
+      "所有功能（商店、鍛造、賭博、傭兵、重置、倉庫、傳送點）都和原本營地相同。",
+      "可在設定選擇要切換的章節，以及是否跟著切換天氣與背景音樂。",
+      "關掉或移除這個 mod 後，就會自動回到原本的第一章營地。",
+      "不會修改或寫入任何遊戲存檔欄位；專家模式一律維持原本營地。"
+    ],
+    "zh-CN": [
+      "把第一章俠盜營地換成第 2～5 章的城鎮：魯高因、庫拉斯特海港、群魔堡壘、哈洛加斯。",
+      "需要你自己的電腦已安裝《暗黑破壞神 II：獄火重生》，並使用瀏覽器啟動新版工具包。",
+      "第一次使用會在背景準備城鎮素材，約需十幾秒；完成前會維持原本的營地。",
+      "所有功能（商店、鍛造、賭博、傭兵、重置、倉庫、傳送點）都和原本營地相同。",
+      "可在設定選擇要切換的章節，以及是否跟著切換天氣與背景音樂。",
+      "關掉或移除這個 mod 後，就會自動回到原本的第一章營地。",
+      "不會修改或寫入任何遊戲存檔欄位；專家模式一律維持原本營地。"
+    ],
+    "ja": [
+      "第1章のローグの野営地を、第2〜5章の街（ルト・ゴーレイン、クラストの港、混沌の砦、ハロガス）に置き換えます。",
+      "自身のPCに『ディアブロ II リザレクテッド』がインストールされており、最新ツールキットをブラウザ版で起動している必要があります。",
+      "初回はバックグラウンドで素材を準備します（十数秒ほど）。完了するまでは元の野営地を表示します。",
+      "商店、鍛造、ギャンブル、傭兵、リセット、倉庫、ウェイポイントなどの機能は元の野営地と同じです。",
+      "設定から街の章、天候、BGM の切り替えを選べます。",
+      "この mod を無効にするか削除すると、自動的に元の第1章の野営地へ戻ります。",
+      "セーブデータは一切変更しません。ハードコアモードでは常に元の野営地を使用します。"
+    ],
+    "ko": [
+      "1막 자매단 야영지를 2~5막 마을(루트 골레인, 쿠라스트 부두, 혼돈의 요새, 하로개스)로 바꿉니다.",
+      "본인 PC에 디아블로 II: 레저렉션이 설치되어 있어야 하며, 최신 툴킷을 브라우저 모드로 실행해야 합니다.",
+      "처음 사용할 때는 백그라운드에서 마을 리소스를 준비하며 약 십여 초가 걸립니다. 완료 전에는 기존 캠프를 유지합니다.",
+      "상점, 제련, 도박, 용병, 초기화, 보관함, 웨이포인트 기능은 기존 캠프와 동일합니다.",
+      "설정에서 변경할 막과 날씨, 배경 음악 연동 여부를 선택할 수 있습니다.",
+      "이 mod를 끄거나 제거하면 자동으로 원래 1막 캠프로 돌아갑니다.",
+      "게임 세이브 필드는 전혀 수정하지 않으며, 하드코어 모드는 항상 원래 캠프를 유지합니다."
+    ],
+    "en": [
+      "Replaces the Act 1 Rogue Encampment with Act 2-5 towns: Lut Gholein, Kurast Docks, Pandemonium Fortress, and Harrogath.",
+      "Requires your own copy of Diablo II: Resurrected installed and the updated toolkit launched in browser mode.",
+      "The first time prepares town assets in the background (around 10-20 seconds); the original camp stays until ready.",
+      "All functions (trade, forge, gamble, mercenaries, reset, stash, waypoint) work the same as the original camp.",
+      "Choose the target town act and whether to switch weather and music in the mod settings.",
+      "Turning off or removing this mod returns you to the original Act 1 camp.",
+      "Never modifies or writes any save fields. Hardcore mode always uses the original camp."
+    ]
+  },
+  "game": {
+    "minBuild": "20261224.1",
+    "maxBuild": "20261224.1",
+    "testedBuilds": [
+      "20261224.1"
+    ]
+  },
+  "declares": {
+    "writes": [],
+    "hooks": [],
+    "events": [
+      "onLoad",
+      "onCamp",
+      "onCampTick",
+      "onUnload"
+    ]
+  },
+  "permissions": [
+    "log",
+    "settings",
+    "ui",
+    "game"
+  ],
+  "settings": [
+    {
+      "key": "town",
+      "type": "enum",
+      "default": "2",
+      "options": [
+        {
+          "value": "original",
+          "names": {
+            "zh-TW": "原版營地（第一章）",
+            "zh-CN": "原版營地（第一章）",
+            "ja": "元の野営地（第1章）",
+            "ko": "원래 캠프(1막)",
+            "en": "Original camp (Act 1)"
+          }
+        },
+        {
+          "value": "2",
+          "names": {
+            "zh-TW": "魯高因（第二章）",
+            "zh-CN": "魯高因（第二章）",
+            "ja": "ルト・ゴーレイン（第2章）",
+            "ko": "루트 골레인(2막)",
+            "en": "Lut Gholein (Act 2)"
+          }
+        },
+        {
+          "value": "3",
+          "names": {
+            "zh-TW": "庫拉斯特海港（第三章）",
+            "zh-CN": "庫拉斯特海港（第三章）",
+            "ja": "クラストの港（第3章）",
+            "ko": "쿠라스트 부두(3막)",
+            "en": "Kurast Docks (Act 3)"
+          }
+        },
+        {
+          "value": "4",
+          "names": {
+            "zh-TW": "群魔堡壘（第四章）",
+            "zh-CN": "群魔堡壘（第四章）",
+            "ja": "混沌の砦（第4章）",
+            "ko": "혼돈의 요새(4막)",
+            "en": "Pandemonium Fortress (Act 4)"
+          }
+        },
+        {
+          "value": "5",
+          "names": {
+            "zh-TW": "哈洛加斯（第五章）",
+            "zh-CN": "哈洛加斯（第五章）",
+            "ja": "ハロガス（第5章）",
+            "ko": "하로개스(5막)",
+            "en": "Harrogath (Act 5)"
+          }
+        }
+      ],
+      "names": {
+        "zh-TW": "營地城鎮",
+        "zh-CN": "營地城鎮",
+        "ja": "拠点の街",
+        "ko": "캠프 마을",
+        "en": "Camp town"
+      }
+    },
+    {
+      "key": "weather",
+      "type": "boolean",
+      "default": true,
+      "names": {
+        "zh-TW": "跟著該章天氣",
+        "zh-CN": "跟著該章天氣",
+        "ja": "街に合わせて天候を変更",
+        "ko": "해당 막 날씨 적용",
+        "en": "Match town weather"
+      }
+    },
+    {
+      "key": "music",
+      "type": "boolean",
+      "default": true,
+      "names": {
+        "zh-TW": "換成該章音樂",
+        "zh-CN": "換成該章音樂",
+        "ja": "街に合わせて音楽を変更",
+        "ko": "해당 막 음악 적용",
+        "en": "Match town music"
+      }
+    }
+  ],
+  "minToolkit": "1.2.21"
+}

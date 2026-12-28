@@ -175,7 +175,8 @@ function choose(list, members) {
 // 營地左上角顯示已邀請的隊友（隨機的要進場才知道是誰，不顯示）
 function showInvited(api, fresh) {
   const p = readPick(api), list = choose(available(api, p.mode), p.members.filter((m) => m !== "random"));
-  crew.campFaces(list.map((x) => ({ cls: x.cls, name: className(api, x.cls), level: x.level })), fresh);
+  const shown = crew.campFaces(list.map((x) => ({ cls: x.cls, name: className(api, x.cls), level: x.level })), fresh);
+  api.ui.setBannerLeft(shown > 0 ? 64 : 0); // 營地左上角有隊友頭像時讓開按鈕與文字
 }
 // 指定的人不重複；重複的欄位改成隨機
 function tidy(members) {
@@ -357,7 +358,7 @@ export default {
   onLoad(api) {
     state = null; crew = actorsLib.createActors(api.game, (level, msg) => (api.log[level] || api.log.error)(msg));
     hookButton(api);
-    api.onCleanup(() => { screen?.close(); screen = null; release(); unhookButton(); crew.dismiss(); crew.leadMerc(false); crew.campFaces(null); crew.stopCamp(); api.ui.setBanner([]); });
+    api.onCleanup(() => { screen?.close(); screen = null; release(); unhookButton(); crew.dismiss(); crew.leadMerc(false); crew.campFaces(null); crew.stopCamp(); api.ui.setBannerLeft(0); api.ui.setBanner([]); });
   },
   onCamp(_ctx, api) {
     hookButton(api);
@@ -384,7 +385,7 @@ export default {
     if (state.last) fightTalk(ctx, api);
   },
   diagnostics: () => { const camp = crew?.status() ? null : crew?.camp?.(); return crew?.report() || (camp ? { camp } : null); },
-  onCampEnd() { crew.stopCamp(); crew.campFaces(null); },
+  onCampEnd() { crew.stopCamp(); crew.campFaces(null); api.ui.setBannerLeft(0); },
   onCampTick(ctx, api) {
     if (!campReady) campReady = crew.startCamp(); // 其他角色的外觀還沒載入完時再試
     showInvited(api);

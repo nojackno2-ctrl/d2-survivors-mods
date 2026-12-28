@@ -29,6 +29,9 @@ const mods = fs.readdirSync(MODS).filter((d) => fs.existsSync(path.join(MODS, d,
   const manifest = JSON.parse(fs.readFileSync(path.join(MODS, dir, "mod.json"), "utf8"));
   if (!manifest.guide?.["zh-TW"]?.length || !manifest.guide?.en?.length) throw new Error(dir + "：缺玩法說明（guide）");
   for (const lines of Object.values(manifest.guide)) if (lines.length > 12 || lines.some((x) => [...x].length > 200)) throw new Error(dir + "：玩法說明最多 12 行、每行 200 字");
+  // 沒寫 testedBuilds 時工具包會標「未測試」；互斥則不能和其他 mod 一起開
+  if (!manifest.game?.testedBuilds?.includes(manifest.game.maxBuild)) throw new Error(dir + "：game.testedBuilds 要包含目前的遊戲版本");
+  if (manifest.conflictsWith?.length) throw new Error(dir + "：自己的 mod 要能互相搭配，不可宣告 conflictsWith");
   const data = zip([["mod.json", read(path.join(MODS, dir, "mod.json"))], [manifest.entry, Buffer.from(bundle(path.join(MODS, dir, manifest.entry)), "utf8")]]);
   const file = `${manifest.id}-${manifest.version}.zip`;
   fs.writeFileSync(path.join(OUT, file), data);
