@@ -554,36 +554,81 @@ const actorsLib = (() => {
         return out;
       } catch { return null; } finally { for (const x of glow) x.visible = true; }
     }
-    function addFace(g, a) {
+    // 一直排頭像放在官方傭兵頭像同一層，跟著介面縮放；戰鬥中和營地各用一份
+    function newStrip() {
       const doc = access.document, hud = doc?.getElementById?.("hud") || doc?.body;
-      if (!doc?.createElement || !hud?.appendChild) return;
-      if (!strip) {
-        strip = doc.createElement("div");
-        Object.assign(strip.style, { position: "absolute", margin: "0", left: "6px", right: "auto", top: FACE.top + "px", bottom: "auto", width: FACE.w + "px", transform: "none", display: "flex", flexDirection: "column", gap: FACE.gap + "px", pointerEvents: "none", zIndex: "3" });
-        // 和官方傭兵頭像放在同一層，跟著介面縮放
-        (doc.getElementById?.("merc")?.parentElement || hud).appendChild(strip);
-      }
+      if (!doc?.createElement || !hud?.appendChild) return null;
+      const el = doc.createElement("div");
+      Object.assign(el.style, { position: "absolute", margin: "0", left: "6px", right: "auto", top: FACE.top + "px", bottom: "auto", width: FACE.w + "px", transform: "none", display: "flex", flexDirection: "column", gap: FACE.gap + "px", pointerEvents: "none", zIndex: "3" });
+      (doc.getElementById?.("merc")?.parentElement || hud).appendChild(el);
+      return el;
+    }
+    function faceBox(into, name, pic) {
+      const doc = access.document;
       const box = doc.createElement("div"), face = doc.createElement("div"), bar = doc.createElement("div"), fill = doc.createElement("div"), text = doc.createElement("div");
       Object.assign(box.style, { width: FACE.w + "px", position: "relative" });
       Object.assign(face.style, { width: FACE.w + "px", height: FACE.h + "px", background: "#000", overflow: "hidden", boxShadow: "inset 0 0 0 1px #5a4a32", position: "relative" });
       Object.assign(bar.style, { width: FACE.w + "px", height: FACE.bar + "px", background: "#000", position: "relative" });
       Object.assign(fill.style, { position: "absolute", left: "1px", top: "1px", height: "2px", background: "#18c018" });
       Object.assign(text.style, { position: "absolute", inset: "0", display: "flex", alignItems: "flex-end", justifyContent: "flex-end", padding: "0 3px 1px", font: "bold 11px/1 sans-serif", color: "#f0e2c0", textShadow: "0 0 2px #000,0 0 2px #000" });
-      const pic = facePicture(g, a);
       if (pic) { Object.assign(pic.style, { width: "100%", height: "100%", imageRendering: "pixelated", display: "block" }); face.appendChild(pic); }
-      else { const t = doc.createElement("div"); t.textContent = a.name.slice(0, 2); Object.assign(t.style, { font: "15px/41px sans-serif", color: "#e7d4a8", textAlign: "center" }); face.appendChild(t); }
-      face.appendChild(text); bar.appendChild(fill); box.appendChild(face); box.appendChild(bar); strip.appendChild(box);
-      a.face = { box, face, fill, text, shown: "" };
+      else { const t = doc.createElement("div"); t.textContent = name.slice(0, 2); Object.assign(t.style, { font: "15px/41px sans-serif", color: "#e7d4a8", textAlign: "center" }); face.appendChild(t); }
+      face.appendChild(text); bar.appendChild(fill); box.appendChild(face); box.appendChild(bar); into.appendChild(box);
+      return { box, face, fill, text, shown: "" };
+    }
+    function addFace(g, a) {
+      if (!(strip ||= newStrip())) return;
+      a.face = faceBox(strip, a.name, facePicture(g, a));
+    }
+    // 營地：已邀請的隊友也顯示頭像。list：[{cls,name,level}]，空的就收掉；內容沒變不重畫。
+    // 截一張圖要好幾毫秒，工具包限制 mod 每次執行的時間：先放好框，再一張一張在背景補上
+    let campStrip = null, campSign = "", campBoxes = [], campTimer = null;
+    const campPics = new Map(); // 職業 -> 這次回營地截到的圖
+    function campFaces(list, fresh = false) {
+      const g = getGame();
+      if (fresh) { campPics.clear(); campSign = ""; }
+      if (!g?.camp || !list?.length) { try { campStrip?.remove?.(); } catch {} if (campTimer) clearTimeout(campTimer); campStrip = campTimer = null; campSign = ""; campBoxes = []; return 0; }
+      const sign = JSON.stringify(list);
+      if (campStrip && sign === campSign) { alignStrip(campStrip); return list.length; }
+      try { campStrip?.remove?.(); } catch {}
+      if (!(campStrip = newStrip())) return 0;
+      campSign = sign;
+      campBoxes = list.map((m) => { const f = faceBox(campStrip, m.name, null); f.fill.style.width = FACE.w - 2 + "px"; f.text.textContent = String(m.level); f.cls = m.cls; const pic = campPics.get(m.cls); if (pic) setPic(f, pic); return f; });
+      alignStrip(campStrip); fillCamp(20);
+      return list.length;
+    }
+    function setPic(f, src) {
+      const pic = access.document.createElement("canvas"); pic.width = src.width; pic.height = src.height;
+      try { pic.getContext("2d").drawImage(src, 0, 0); } catch { return; }
+      Object.assign(pic.style, { width: "100%", height: "100%", imageRendering: "pixelated", display: "block" });
+      f.face.replaceChildren(pic, f.text); f.done = true;
+    }
+    function fillCamp(wait) {
+      if (campTimer) clearTimeout(campTimer);
+      campTimer = setTimeout(() => {
+        campTimer = null;
+        try {
+          if (!alive || !campStrip || !getGame()?.camp) return;
+          // 走路中截到的姿勢會歪：先放上去，等他站定再換一張
+          const walks = (cls) => !!campers?.list.find((c) => c.h.cls === cls)?.goal;
+          const f = campBoxes.find((x) => !x.done && !x.tried) || campBoxes.find((x) => x.moving && !walks(x.cls)) || campBoxes.find((x) => !x.done);
+          if (f) {
+            const moving = walks(f.cls), pic = face(f.cls);
+            if (pic) { campPics.set(f.cls, pic); setPic(f, pic); f.moving = moving; } else f.tried = true; // 外觀還沒載入完：稍後再試
+          }
+          if (campBoxes.some((x) => !x.done && !x.tried)) fillCamp(60); else if (campBoxes.some((x) => !x.done || x.moving)) fillCamp(1500);
+        } catch {}
+      }, wait);
     }
     // 遊戲的介面層是置中縮放的 800×600：量實際位置，靠到和官方傭兵頭像同一直線
-    function alignStrip() {
+    function alignStrip(strip) {
       const at = strip?.getBoundingClientRect?.();
       if (!(at?.width > 0)) return;
       const scale = at.width / FACE.w, want = 6 * scale;
       if (Math.abs(at.left - want) > 1) strip.style.left = (parseFloat(strip.style.left) || 0) + (want - at.left) / scale + "px";
     }
     function paintFaces() {
-      if (party.actors.length && (party.paints = (party.paints || 0) + 1) % 30 === 1) alignStrip();
+      if (party.actors.length && (party.paints = (party.paints || 0) + 1) % 30 === 1) alignStrip(strip);
       for (const a of party.actors) {
         const f = a.face;
         if (!f) continue;
@@ -1350,12 +1395,12 @@ const actorsLib = (() => {
       }
       freeLooks(walk);
     }
-    function destroy() { alive = false; stopCamp(); dismiss(); leadMerc(false); unhook(); }
+    function destroy() { alive = false; stopCamp(); dismiss(); leadMerc(false); campFaces(null); unhook(); }
     // 身上空著的裝備格（盾牌不算：雙手武器本來就沒有）；只讀，給台詞用
     function bare(cls) {
       try { const worn = getGame()?.equippedOf?.(cls) || {}; return ["weapon", "head", "body", "gloves", "belt", "boots", "amulet", "ring1", "ring2"].filter((k) => !worn[k]?.base); } catch { return []; }
     }
-    const api = { prepare, roster, assemble, dismiss, commit, status, report, setStances: (map) => { if (party) party.opts.stance = { ...map }; }, face, say, bare, startCamp, stopCamp, leadMerc, destroy, route,
+    const api = { prepare, roster, assemble, dismiss, commit, status, report, setStances: (map) => { if (party) party.opts.stance = { ...map }; }, face, say, bare, startCamp, stopCamp, leadMerc, campFaces, destroy, route,
       // 營地角色現在的狀況（診斷與實機測試用）
       camp: () => campers && { heroes: campers.list.map((c) => ({ cls: c.h.cls, x: c.h.x, y: c.h.y, walking: !!c.goal, path: c.path?.length || 0, mode: c.walkMode, note: c.note })), mercs: campers.mercs.map((m) => ({ cls: m.p.cls, x: m.W.merc?.x, y: m.W.merc?.y, bad: !!m.bad })) } };
     return api;

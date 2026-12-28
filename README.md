@@ -54,7 +54,7 @@
 
 - 打開後，任務、恐怖層、圍城、工欲善其事和其他玩法都會帶隊友，進度照原版計算。按遊戲下方小面板的「隊伍」按鈕打開隊伍畫面，按一下就邀請或讓隊友離開。最多七名，連你一場八人；沒選過就隨機帶三名。
 - 隊友用自己的裝備、技能和恰西升級戰鬥，副手有戰嘯時會自己換手，傭兵也會上前作戰。也可邀請目前職業的分身，同裝備與技能，帶自己的傭兵；分身跟你升級但不另外存檔，你的進度照常保存。
-- 隊友會自己走位、找目標和閃避。所有傭兵（包括你自己的）也獨立行動：自己找不同的怪打，沒怪時在主人附近走動，離太遠或重傷才回來，可在設定關掉。左上角有每位隊友的頭像、血條和等級；倒地 30 秒後會在你身邊復活，沒有任何損失。
+- 隊友會自己走位、找目標和閃避。所有傭兵（包括你自己的）也獨立行動：自己找不同的怪打，沒怪時在主人附近走動，離太遠或重傷才回來，可在設定關掉。左上角有每位隊友的頭像、血條和等級，在營地也會顯示已邀請的人；倒地 30 秒後會在你身邊復活，沒有任何損失。
 - 隊伍畫面可以分別設定每名隊友怎麼打，戰鬥中改也馬上生效。智慧（預設）：看情況自己決定進退。好戰：自己跑出去打怪。防禦：待在你旁邊躲怪物，近戰職業會很少出手。
 - 隊友不會換裝備。想調整裝備或技能，請切換到那個角色自己改。
 - 代練模式：用你主要在玩的職業帶小隻快速練等。隊友得到全部經驗，還沒練過的職業也能從 1 級加入。一般模式則得到一半經驗。工欲善其事原版就不給經驗，隊友也一樣。
@@ -147,7 +147,7 @@ Invite your characters or a clone of your current class in every mode.
 
 - When on, teammates join quests, Terror tiers, sieges, crafting runs and other modes, with normal progress. Click the game's Party button to invite up to seven; the default is three random ones.
 - Other characters use their gear, skills and Charsi upgrades, cast shouts from their second weapon set and bring mercenaries.
-- Teammates and all mercenaries, yours included, act on their own but stay nearby. Portraits at the top left show life and level. A fallen teammate returns after 30 seconds with no penalty.
+- Teammates and all mercenaries, yours included, act on their own but stay nearby. Portraits at the top left show life and level, in camp too. A fallen teammate returns after 30 seconds with no penalty.
 - Set how each teammate fights in the party screen, even mid-battle. Smart (default) decides when to push or fall back, Attack runs ahead to fight, and Guard stays beside you and avoids monsters.
 - Teammates never change gear. To adjust gear or skills, switch to that character yourself.
 - Training mode lets your main character level others fast: teammates earn full experience, and new classes can join from level 1. Normal mode gives them half.

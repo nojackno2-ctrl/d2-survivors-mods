@@ -172,6 +172,11 @@ function choose(list, members) {
   for (const m of members) if (m === "random") { const choices = left.filter((x) => !x.self); if (choices.length) take(left.indexOf(choices[Math.floor(Math.random() * choices.length)])); }
   return out.slice(0, SIZE);
 }
+// 營地左上角顯示已邀請的隊友（隨機的要進場才知道是誰，不顯示）
+function showInvited(api, fresh) {
+  const p = readPick(api), list = choose(available(api, p.mode), p.members.filter((m) => m !== "random"));
+  crew.campFaces(list.map((x) => ({ cls: x.cls, name: className(api, x.cls), level: x.level })), fresh);
+}
 // 指定的人不重複；重複的欄位改成隨機
 function tidy(members) {
   const seen = new Set();
@@ -352,12 +357,13 @@ export default {
   onLoad(api) {
     state = null; crew = actorsLib.createActors(api.game, (level, msg) => (api.log[level] || api.log.error)(msg));
     hookButton(api);
-    api.onCleanup(() => { screen?.close(); screen = null; release(); unhookButton(); crew.dismiss(); crew.leadMerc(false); crew.stopCamp(); api.ui.setBanner([]); });
+    api.onCleanup(() => { screen?.close(); screen = null; release(); unhookButton(); crew.dismiss(); crew.leadMerc(false); crew.campFaces(null); crew.stopCamp(); api.ui.setBanner([]); });
   },
   onCamp(_ctx, api) {
     hookButton(api);
     campReady = !api.settings.get("campWalk") || crew.startCamp();
     talk.reply = null; talk.idleAt = Date.now() + 4000;
+    showInvited(api, true);
   },
   onWorldStart(ctx, api) {
     if (!ctx.inRun) return;
@@ -378,9 +384,10 @@ export default {
     if (state.last) fightTalk(ctx, api);
   },
   diagnostics: () => { const camp = crew?.status() ? null : crew?.camp?.(); return crew?.report() || (camp ? { camp } : null); },
-  onCampEnd() { crew.stopCamp(); },
+  onCampEnd() { crew.stopCamp(); crew.campFaces(null); },
   onCampTick(ctx, api) {
     if (!campReady) campReady = crew.startCamp(); // 其他角色的外觀還沒載入完時再試
+    showInvited(api);
     campTalk(ctx, api);
   },
   onUnload(api) { api.run.setEnemyScale(null); api.run.setSpawnScale(null); toughen.mates = undefined; state = null; },
