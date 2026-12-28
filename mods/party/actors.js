@@ -207,6 +207,7 @@ const actorsLib = (() => {
       const events = [];
       Object.defineProperty(events, "push", { value(...list) { for (const e of list) { if (STAGE_EVENTS.has(e?.type)) w.events.push(e); else Array.prototype.push.call(this, e); } return this.length; } });
       for (const [k, v] of Object.entries({ events, training: true, merc: null, mana: undefined, held: [], heldPassives: {}, gearHeld: [], synergy: 1, source: null, element: null, ally: true, acting: null, meter: undefined, dealt: { elements: {}, curse: {}, aura: {} }, clone: undefined, carry: () => false, loot: (item) => w.loot?.(item) })) own(W, k, v); // 掉落物照主角的撿拾篩選標記；隊友自己不撿
+      own(W, "shield", undefined); // 能量護盾的法力池：各自一份，遊戲第一次用到時才建立。沿用主角的話，隊友的回復與偷取會加到主角身上
       for (const k of FLYING) own(W, k, []);
       // 隊友打死的怪照樣算任務進度，但「頭目傷害的技能占比」「沒被頭目打到」只看主角，否則那幾個任務會永遠過不了
       let quests = null, questsOf = null;
@@ -222,14 +223,12 @@ const actorsLib = (() => {
         if (label === "blood raven") { try { g.noteRaven?.(); } catch {} return undefined; }
         if (!allow.has(label) || (rest.down && !label.startsWith("merc") && !FLYING.includes(label))) return undefined; // 倒地時只剩傭兵和已經放出去的東西會動
         if (rest.only && FLYING.includes(label) !== (rest.only === "fly")) return undefined; // 合併步數時分兩段跑
-        const at = label === "merc" && self ? mercSpot(self) : null, x = player?.x, y = player?.y;
-        if (at) { player.x = at.x; player.y = at.y; }
-        try { return fn(); } catch (e) {
+        try { return label === "merc" && self && party?.opts.freeMercs !== false ? asLeader(player, mercSpot(self), fn) : fn(); } catch (e) {
           const c = (errors.get(label) || 0) + 1; errors.set(label, c);
           if (c === 1) emit("error", `隊友 ${cls} 的「${label}」出錯：${e?.message || e}`);
           if (c >= 20) allow.delete(label);
           return undefined;
-        } finally { if (at) { player.x = x; player.y = y; } }
+        }
       }, fail() {} });
       let self = null, player = null;
       if (save.weaponSets?.[cls]?.active === 2) switchHands(save, cls); // 平常一律拿主武器
@@ -385,10 +384,18 @@ const actorsLib = (() => {
     const RANK = { oakSage: 0, heartOfWolverine: 1, spiritOfBarbs: 2 };
     function shareSpirits(all) {
       const given = [];
-      for (const a of all) { const s = stateOf(a.W, "druid")?.spirit; if (s && s !== a.lentSpirit && alive_(a)) given.push({ a, s }); }
+      for (const a of all) {
+        const s = stateOf(a.W, "druid")?.spirit; if (s && s !== a.lentSpirit && alive_(a)) given.push({ a, s, at: a.player });
+        // 冰霜暴躁怪的狼獾之心遊戲只加給主人：換成同等級的靈魂照給其他人（有德魯伊的靈魂時以德魯伊為先）
+        const m = stateOf(a.W, "merc");
+        if (m?.picks?.includes("heartOfWolverine") && !m.dead && m.body?.standing && m.stats?.level >= 18) {
+          const lv = (m.stats.skills?.find((x) => x.id === "maul")?.d2Level ?? 1) + (m.player.allSkills || 0);
+          given.push({ a, merc: true, at: m.player, s: { kind: "heartOfWolverine", level: lv, gear: true, d2: lv } });
+        }
+      }
       for (const b of all) {
         const t = stateOf(b.W, "druid"), ours = !!t?.spirit && t.spirit === b.lentSpirit;
-        const best = given.filter((g) => g.a !== b && hypot(g.a.player.x - b.player.x, g.a.player.y - b.player.y) <= SPIRIT_RANGE).sort((x, y) => RANK[y.s.kind] - RANK[x.s.kind] || y.s.level - x.s.level)[0]?.s;
+        const best = given.filter((g) => g.a !== b && hypot(g.at.x - b.player.x, g.at.y - b.player.y) <= SPIRIT_RANGE).sort((x, y) => !!x.merc - !!y.merc || RANK[y.s.kind] - RANK[x.s.kind] || y.s.level - x.s.level)[0]?.s;
         if (t?.spirit && !ours) { b.lentSpirit = null; continue; } // 自己有靈魂就用自己的
         if (!best) { if (ours) t.spirit = null; b.lentSpirit = null; continue; }
         const state = t || ensureState(b, "druid", "druid", "oakSage");
@@ -398,12 +405,52 @@ const actorsLib = (() => {
         else state.spirit = b.lentSpirit = { kind, level, sprite: null, x: b.player.x, y: b.player.y, time: 0, moving: false, gear, d2 };
       }
     }
+    // ── 怪物身上的易傷（弓手與亞馬遜的內視、戰吼等）全隊共用 ──
+    // 遊戲每個場景各記一份，更新時用自己那份整個蓋掉怪物的 damageTaken；隊友各有一個場景，不合併就會互相蓋掉。
+    // 同一種只取最強，不同種相加（和遊戲自己的算法相同）。
+    function foldMarks(w, now) {
+      const marks = new Map(), was = party.marks;
+      for (const x of party.everyone) {
+        const reg = stateOf(x.W, "curses");
+        if (typeof reg?.forEach !== "function") continue;
+        reg.forEach((rec, e) => {
+          if (!e || e.dead || !rec?.curses?.size) return;
+          let sum = marks.get(e); if (!sum) marks.set(e, sum = {});
+          rec.curses.forEach((c, key) => {
+            // 有些職業自己的步驟不會倒數這份清單：超過一秒沒動就由這裡倒數，不然永遠不會消失
+            const old = party.markLeft.get(c);
+            if (!old || c.left !== old.left || now < old.t) party.markLeft.set(c, { left: c.left, t: now });
+            else if (!x.hero && now - old.t >= 1) { c.left -= now - old.t; if (!(c.left > 0)) { rec.curses.delete(key); return; } party.markLeft.set(c, { left: c.left, t: now }); }
+            sum[key] = Math.max(sum[key] || 0, c.amplify || 0);
+          });
+        });
+      }
+      party.markAt = now; party.marks = new Map();
+      for (const [e, sum] of marks) party.marks.set(e, 1 + Object.values(sum).reduce((t, v) => t + v, 0));
+      for (const e of was?.keys() || []) if (!party.marks.has(e) && !e.dead) e.damageTaken = 1;
+      for (const [e, v] of party.marks) if (!e.dead) e.damageTaken = v;
+    }
+    // 每名隊友動完就補回來：他那一步可能剛用自己的清單蓋掉
+    function keepMarks() { if (party.marks) for (const [e, v] of party.marks) if (!e.dead && !(e.damageTaken >= v)) e.damageTaken = v; }
+    function dropMarks(w) {
+      if (!party?.marks) return;
+      const reg = stateOf(w, "curses");
+      for (const e of party.marks.keys()) { let v = 1; reg?.get?.(e)?.curses?.forEach((c) => { v += c.amplify || 0; }); if (!e.dead) e.damageTaken = v; }
+      party.marks = null;
+    }
+    function shareMarks(w) {
+      if (party.noMarks || !native.skillStates) return;
+      try {
+        const all = party.everyone ??= everyone(); if (all.length !== party.actors.length + 1) party.everyone = [all[0], ...party.actors];
+        if (!party.marks || w.time >= party.markAt + 0.1 || w.time < party.markAt) foldMarks(w, w.time); else keepMarks();
+      } catch (e) { party.noMarks = true; try { dropMarks(w); } catch {} emit("error", "怪物易傷無法共用：" + (e?.message || e)); }
+    }
     function shareBuffs(w) {
       const n = native;
       if (party.noShare || !n.aurasOf || !n.skillStates || !n.addAura || !n.dropAura || w.time < (party.shareAt || 0)) return;
       party.shareAt = w.time + 0.5;
       const all = party.everyone ??= everyone();
-      if (all.length !== party.actors.length + 1) { const hero = all[0]; party.everyone = [hero, ...party.actors]; }
+      if (all.length !== party.actors.length + 1 || party.actors.some((a, i) => all[i + 1] !== a)) { const hero = all[0]; party.everyone = [hero, ...party.actors]; }
       try { shareAuras(party.everyone); shareShouts(party.everyone, w.time); shareSpirits(party.everyone); }
       catch (e) { stopSharing(); emit("error", "隊伍加成無法共享：" + (e?.message || e)); }
     }
@@ -797,7 +844,7 @@ const actorsLib = (() => {
       party.actors.forEach((a, i) => {
         const s = nearSpot(w, i), p = a.player;
         a.falls = a.pain = a.peril = a.guardUntil = a.perilAt = a.moodAt = 0; a.fellAt = undefined; a.mood = null; a.retreat = false; // 換地圖重新判斷
-        clearFlying(a); clearCorpse(a); p.x = s.x; p.y = s.y; p.action = null; a.goal = a.target = a.mercTarget = null; a.aiAt = 0; a.hits = new WeakSet();
+        clearFlying(a); clearCorpse(a); p.x = s.x; p.y = s.y; p.action = null; a.goal = a.target = null; if (a.mind) a.mind.target = a.mind.post = null; a.aiAt = 0; a.hits = new WeakSet();
         if (a.down === null) p.life = p.maxLife;
         const s0 = p.sprite; if (s0 && !s0.destroyed && !s0.parent) w.layer?.addChild?.(s0);
         const m = a.W.merc?.player; if (m) { m.x = s.x + 20; m.y = s.y + 20; }
@@ -807,7 +854,7 @@ const actorsLib = (() => {
       const w = g.world;
       if (!party || party.world !== w || g.camp || g.state === "dead" || !(dt > 0)) return;
       const t0 = access.now(), step = Object.getPrototypeOf(g).stepWorld;
-      party.steps++;
+      party.steps++; shareMarks(w);
       // 換幕、進出農場或崔斯特姆時場景物件沿用同一個：全員跟到主角身邊，丟掉上一張地圖的目標
       const place = [w.act, !!w.farm, !!w.tristram, g.difficulty].join();
       if (party.place !== place) { if (party.place !== undefined) regroup(w); party.place = place; }
@@ -844,7 +891,7 @@ const actorsLib = (() => {
         acting = a;
         if (fly < d - 1e-6) { a.rest.only = "fly"; try { step.call(a.F, fly, ZERO); } catch {} a.rest.only = "act"; }
         try { step.call(a.F, d, ZERO); } catch (e) { if (!a.failed) { a.failed = String(e?.stack || e).slice(0, 300); emit("error", `隊友 ${a.cls} 更新失敗：${e?.message || e}`); } }
-        acting = null; a.rest.only = null;
+        acting = null; a.rest.only = null; keepMarks();
         p.life = Math.min(p.life, p.maxLife);
         if (owed) { let xp = 0; for (const e of owed) xp += killXp(e); if (xp > 0) try { g.gainXp(xp * tierXp(w)); } catch {} }
       }
@@ -970,21 +1017,74 @@ const actorsLib = (() => {
       for (const h of [...hooks].reverse()) { try { h.restore(); } catch {} } hooks = [];
       try { if (gainHook?.restore()) gainHook = null; } catch {}
     }
-    // 近戰傭兵只打「離主人 80 以內」的怪，或主人站定後才追遠一點；隊友站得遠又一直移動，傭兵會永遠不出手。
-    // 所以傭兵那一步把主人的位置當成在目標旁邊，讓傭兵上前打離他最近的怪；隊友附近沒有怪就照原本跟著走。
-    const MERC_LEASH = 380;
-    function mercSpot(a) {
-      const p = a.player, m = a.W.merc?.player;
-      if (!m) return null;
-      const near = (e) => e && !e.dead && e.life > 0 && e.rank !== "breakable" && hypot(e.x - p.x, e.y - p.y) < MERC_LEASH;
-      if (!near(a.mercTarget) || a.w.time >= (a.mercAt || 0)) { // 每半秒重選一次
-        a.mercAt = a.w.time + 0.5; a.mercTarget = null; let best = Infinity;
-        for (const e of a.w.enemies) { if (!near(e)) continue; const d = hypot(e.x - m.x, e.y - m.y); if (d < best) { best = d; a.mercTarget = e; } }
+    // ── 傭兵獨立行動 ──
+    // 遊戲的傭兵每一步都看主人的位置：離主人 180 以上就丟掉目標跟回去，沒事就站到主人背後。
+    // 所以傭兵那一步把主人換成他自己的「據點」：有怪就在目標旁邊，沒怪就在主人附近走動；據點永遠離主人不遠。
+    // 離得太遠或受了重傷時不給據點，照原版回到主人背後（太遠時遊戲會直接拉回來）。
+    const MERC_LEASH = 380, MERC_ROAM = 240, MERC_FAR = 420, MERC_REACH = 400, MERC_SHOOT = 210, MERC_RANGED = new Set(["rogue", "ironWolf"]);
+    const minds = new Set(); // 所有傭兵正在盯的目標：盡量分頭打
+    function mercPost(m, w, body, center, ranged) {
+      const p = body?.player, now = w.time;
+      if (!p || !(p.life > 0)) { m.target = m.post = null; return null; }
+      const share = p.life / (p.maxLife || 1);
+      m.tired = m.tired ? share < 0.6 : share < 0.3;
+      const away = hypot(p.x - center.x, p.y - center.y);
+      m.back = m.back ? away > MERC_ROAM : away > MERC_FAR; // 落後太多就先趕回來，回到附近才再自己行動
+      if (m.tired || m.back) { m.target = m.post = null; return null; }
+      const near = (e) => e && !e.dead && e.life > 0 && e.rank !== "breakable" && hypot(e.x - center.x, e.y - center.y) < MERC_LEASH && hypot(e.x - p.x, e.y - p.y) < MERC_REACH; // 據點離傭兵 440 以上遊戲會直接瞬移
+      if (!near(m.target) || now >= (m.at || 0) || now < (m.at || 0) - 1) { // 每半秒重選一次
+        m.at = now + 0.5; let best = Infinity, pick = null;
+        for (const e of w.enemies) {
+          if (!near(e)) continue;
+          let d = hypot(e.x - p.x, e.y - p.y) - (e === m.target ? 40 : 0);
+          for (const o of minds) if (o !== m && o.target === e) d += 90;
+          if (d < best) { best = d; pick = e; }
+        }
+        m.target = pick;
       }
-      const e = a.mercTarget;
-      if (!e) return null;
-      const dx = m.x - e.x, dy = m.y - e.y, d = hypot(dx, dy), gap = Math.min(d, (e.radius || 12) + 30);
-      return d > 1 ? { x: e.x + dx / d * gap, y: e.y + dy / d * gap } : { x: e.x, y: e.y };
+      const e = m.target;
+      if (e) {
+        m.post = null;
+        const dx = p.x - e.x, dy = p.y - e.y, d = hypot(dx, dy), ux = d > 1 ? dx / d : 1, uy = d > 1 ? dy / d : 0;
+        if (!ranged) { const gap = Math.min(d, (e.radius || 12) + 30); return { x: e.x + ux * gap, y: e.y + uy * gap }; }
+        if (d > 120 && d < 270) return { x: p.x, y: p.y }; // 射得到就站定
+        const x = e.x + ux * MERC_SHOOT, y = e.y + uy * MERC_SHOOT, far = hypot(x - center.x, y - center.y), k = far > MERC_LEASH ? MERC_LEASH / far : 1;
+        return { x: center.x + (x - center.x) * k, y: center.y + (y - center.y) * k };
+      }
+      if (!m.post || now >= m.postAt || now < m.postAt - 10 || hypot(m.post.x - center.x, m.post.y - center.y) > MERC_ROAM) {
+        const ang = Math.random() * Math.PI * 2, far = 90 + Math.random() * 120, x = center.x + Math.cos(ang) * far, y = center.y + Math.sin(ang) * far;
+        try { m.post = w.walls?.nearestOpen?.(x, y) || { x, y }; } catch { m.post = { x, y }; }
+        m.postAt = now + 2.5 + Math.random() * 4;
+      }
+      return m.post;
+    }
+    /** 傭兵那一步期間把主人移到據點；面向固定，主人轉身時傭兵才不會跟著換位置。 */
+    function asLeader(player, at, fn) {
+      if (!at) return fn();
+      const { x, y, facingX, facingY } = player;
+      player.x = at.x; player.y = at.y; player.facingX = 0; player.facingY = 1;
+      try { return fn(); } finally { player.x = x; player.y = y; player.facingX = facingX; player.facingY = facingY; }
+    }
+    const rangedMerc = (W, save, cls) => { let kind = null; try { kind = native?.skillStates ? stateOf(W, "merc")?.kind : null; } catch {} return kind ? !kind.melee : MERC_RANGED.has(save?.mercs?.[cls]?.active); };
+    function mercSpot(a) {
+      const m = a.mind ||= {}; minds.add(m);
+      return mercPost(m, a.W, a.W.merc, a.down === null ? a.player : a.w.player, a.ranged ??= rangedMerc(a.W, a.F.save, a.cls)); // 主人倒地時改跟著主角
+    }
+    // 主角自己的傭兵：沒帶隊友時也一樣獨立行動
+    let lead = null;
+    function leadMerc(on) {
+      const g = getGame();
+      if (lead && (!on || lead.guard !== g?.frameGuard)) { try { lead.hook.restore(); } catch {} minds.delete(lead.mind); lead = null; }
+      if (!on || lead || typeof g?.frameGuard?.run !== "function") return !!lead;
+      const mind = {}, mine = lead = { guard: g.frameGuard, mind, hook: null };
+      mine.hook = access.wrap(g.frameGuard, "run", (original) => function (label, fn, ...rest) {
+        const w = g.world;
+        if (label !== "merc" || lead !== mine || g.camp || !w?.merc?.standing || !w.player || online()) return original.call(this, label, fn, ...rest);
+        let at = null; try { at = mercPost(mind, w, w.merc, w.player, rangedMerc(w, g.save, g.kit?.id)); } catch (e) { emit("error", "傭兵無法獨立行動：" + (e?.message || e)); leadMerc(false); }
+        minds.add(mind);
+        return original.call(this, label, () => asLeader(w.player, at, fn), ...rest);
+      });
+      return true;
     }
     // 換地圖時丟掉還在飛的東西（遊戲會清主角的，隊友這一份要自己清）
     function clearFlying(a) {
@@ -998,7 +1098,7 @@ const actorsLib = (() => {
       a.drawn.clear();
     }
     function drop(a) {
-      hush(a); clearCorpse(a); try { clearFlying(a); } catch {}
+      hush(a); clearCorpse(a); minds.delete(a.mind); try { clearFlying(a); } catch {}
       try { if (getGame()?.world === a.w) hideOrphans(a); } catch {}
       try { a.label?.destroy?.(); } catch {}
       try { if (a.W.merc) a.W.merc.standing = false; } catch {}
@@ -1013,7 +1113,7 @@ const actorsLib = (() => {
       dismiss();
       const g = getGame(), w = g?.world;
       if (!w || g.camp) return { ok: false, reason: "還沒進入關卡" };
-      const mine = party = { world: w, lentBuffs: new WeakSet(), since: w.time, actors: [], opts: { xpShare: 0, skills: "balanced", reviveSec: REVIVE_SEC, damageTaken: 0.5, merc: true, ...opts }, steps: 0, ms: 0, avg: 0, every: 1, saveAt: 0, hardcore: g.save.mode === "hc" };
+      const mine = party = { world: w, lentBuffs: new WeakSet(), markLeft: new WeakMap(), since: w.time, actors: [], opts: { xpShare: 0, skills: "balanced", reviveSec: REVIVE_SEC, damageTaken: 0.5, merc: true, ...opts }, steps: 0, ms: 0, avg: 0, every: 1, saveAt: 0, hardcore: g.save.mode === "hc" };
       if (!hook(g)) { party = null; return { ok: false, reason: "遊戲版本不支援" }; }
       const save = copySave(g), failed = [];
       for (const m of members.slice(0, MAX_ACTORS)) {
@@ -1031,7 +1131,7 @@ const actorsLib = (() => {
       const p = party;
       if (!p) return [];
       const saved = commit();
-      if (native) { stopSharing(); closeRewards(); }
+      if (native) { stopSharing(); try { dropMarks(p.world); } catch {} closeRewards(); }
       party = null;
       for (const a of p.actors) drop(a);
       dropFaces();
@@ -1051,7 +1151,8 @@ const actorsLib = (() => {
         out.top = list.slice(0, 5).map((x) => ({ skill: String(x.key), damage: Math.round(x.damage) }));
         return { ...out, own: Math.round(out.own), merc: Math.round(out.merc) };
       };
-      return { ...s, seconds: Math.round(party.world.time - party.since), hero: damage(party.world.meter), rewards: party.rewards ? { xp: 1 + 0.5 * party.actors.length, loot: +lootFactor(party.actors.length).toFixed(2), extraItems: party.rewards.extra } : null, members: s.members.map((m, i) => ({ ...m, secondSet: party.actors[i].reserve ? { casts: Object.keys(party.actors[i].reserve), used: party.actors[i].swapCasts || 0, inHand: !!party.actors[i].swap } : null, damage: damage(party.actors[i].W.meter) })) };
+      const mercOf = (W, owner, mind) => W.merc?.standing && W.merc.player ? { away: Math.round(hypot(W.merc.player.x - owner.x, W.merc.player.y - owner.y)), life: +(W.merc.player.life / (W.merc.player.maxLife || 1)).toFixed(2), hunting: !!mind?.target } : null;
+      return { ...s, seconds: Math.round(party.world.time - party.since), hero: damage(party.world.meter), heroMerc: mercOf(party.world, party.world.player, lead?.mind), rewards: party.rewards ? { xp: 1 + 0.5 * party.actors.length, loot: +lootFactor(party.actors.length).toFixed(2), extraItems: party.rewards.extra } : null, members: s.members.map((m, i) => ({ ...m, mercNow: mercOf(party.actors[i].W, party.actors[i].player, party.actors[i].mind), secondSet: party.actors[i].reserve ? { casts: Object.keys(party.actors[i].reserve), used: party.actors[i].swapCasts || 0, inHand: !!party.actors[i].swap } : null, damage: damage(party.actors[i].W.meter) })) };
     }
 
     // ── 營地走路：自己找繞得過去的路（遊戲的營地沒有給其他角色用的找路功能，走直線會卡在牆邊） ──
@@ -1249,12 +1350,12 @@ const actorsLib = (() => {
       }
       freeLooks(walk);
     }
-    function destroy() { alive = false; stopCamp(); dismiss(); unhook(); }
+    function destroy() { alive = false; stopCamp(); dismiss(); leadMerc(false); unhook(); }
     // 身上空著的裝備格（盾牌不算：雙手武器本來就沒有）；只讀，給台詞用
     function bare(cls) {
       try { const worn = getGame()?.equippedOf?.(cls) || {}; return ["weapon", "head", "body", "gloves", "belt", "boots", "amulet", "ring1", "ring2"].filter((k) => !worn[k]?.base); } catch { return []; }
     }
-    const api = { prepare, roster, assemble, dismiss, commit, status, report, setStances: (map) => { if (party) party.opts.stance = { ...map }; }, face, say, bare, startCamp, stopCamp, destroy, route,
+    const api = { prepare, roster, assemble, dismiss, commit, status, report, setStances: (map) => { if (party) party.opts.stance = { ...map }; }, face, say, bare, startCamp, stopCamp, leadMerc, destroy, route,
       // 營地角色現在的狀況（診斷與實機測試用）
       camp: () => campers && { heroes: campers.list.map((c) => ({ cls: c.h.cls, x: c.h.x, y: c.h.y, walking: !!c.goal, path: c.path?.length || 0, mode: c.walkMode, note: c.note })), mercs: campers.mercs.map((m) => ({ cls: m.p.cls, x: m.W.merc?.x, y: m.W.merc?.y, bad: !!m.bad })) } };
     return api;

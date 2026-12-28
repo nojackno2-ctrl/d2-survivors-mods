@@ -438,6 +438,24 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     const selfSave = JSON.stringify(g.save.heroes.amazon); g.gainXp(1000); g.kit = { id: "paladin" }; assert.deepEqual(a.commit().map((x) => x.cls), ["sorceress"]); assert.equal(JSON.stringify(g.save.heroes.amazon), selfSave); a.dismiss(); assert.equal(JSON.stringify(g.save.heroes.amazon), selfSave); a.destroy();
     console.log("✔ 分身即時資料、獨立經驗與換職業後的存檔隔離");
   }
+
+  // 能量護盾的法力池在場景上：隊友（尤其同是魔法使的分身）要有自己的一份，不可加減主角的
+  {
+    const { g, root } = makeGame(), stub = makeStubLoad(), proto = Object.getPrototypeOf(g), step = proto.stepWorld, seen = [];
+    g.hero = { kit: g.kit, level: 30, xp: 0, build: { level: 30, skills: [], history: Array(29).fill("level"), attributes: {} }, pendingLevelUps: 0 };
+    // 和遊戲相同的寫法：沒有就建立，有就回復
+    proto.stepWorld = function () { if (this !== g) { const w = this.world; w.shield ??= { mana: 10, max: 100 }; w.shield.mana += 7; seen.push(w.shield); } };
+    const a = actorsLib.createActors({ root, getGame: () => g, gameUrl: "https://example.test/assets/Game-fake.js", readSource: async () => FAKE_NATIVE_SRC, importModule: stub.load });
+    try {
+      g.world.shield = { mana: 5, max: 50 };
+      assert.equal((await a.assemble([{ cls: "amazon", self: true }, { cls: "sorceress" }])).ok, true);
+      for (let i = 0; i < 3; i++) g.stepWorld(0.05, { x: 0, y: 0 });
+      assert.ok(seen.length >= 2, "隊友有執行"); assert.deepEqual(g.world.shield, { mana: 5, max: 50 }, "主角的法力不可被隊友改動");
+      assert.equal(new Set(seen).size, 2, "每名隊友各自一份"); assert.ok(!seen.includes(g.world.shield));
+      a.dismiss(); assert.deepEqual(g.world.shield, { mana: 5, max: 50 });
+    } finally { proto.stepWorld = step; a.destroy(); }
+    console.log("✔ 每名隊友有自己的能量護盾法力");
+  }
   {
     const { g, root } = makeGame(), look = { stride: 12, anims: {}, sheets: new Set(["共用"]) };
     g.drawnLook = look; g.hero = { kit: g.kit, level: 1, xp: 0, build: { level: 1, skills: [], history: [], attributes: {} } };
@@ -489,12 +507,27 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     assert.deepEqual(s.ran, ["skills", "attack", "projectiles", "timers", "merc"], "飛行物與延遲命中由隊友自己結算；怪物與撿東西不可重複執行");
     for (const k of ["projectiles", "rings", "zones", "flashes", "missiles", "timers"]) assert.notEqual(W[k], g.world[k], k + " 不可和主角共用"); assert.equal(W.corpses, g.world.corpses); assert.equal(W.acting, W.player, "要記得是誰放的");
     // 傭兵：隊友附近有怪就上前打離傭兵最近的；那一步結束後隊友位置要還原
-    W.merc.player = { x: W.player.x + 10, y: W.player.y }; const foe = { x: W.player.x + 220, y: W.player.y, life: 9, radius: 12, dead: false, rank: "normal" }; g.world.enemies.push(foe); g.world.time += 1; g.stepWorld(0.016);
+    W.merc.player = { x: W.player.x + 10, y: W.player.y, life: 100, maxLife: 100 }; const foe = { x: W.player.x + 220, y: W.player.y, life: 9, radius: 12, dead: false, rank: "normal" }; g.world.enemies.push(foe); g.world.time += 1; g.stepWorld(0.016);
     assert.ok(Math.hypot(steps.merc.x - foe.x, steps.merc.y - foe.y) < 60, "近戰傭兵要能打到怪：" + JSON.stringify(steps.merc)); assert.ok(Math.hypot(W.player.x - foe.x, W.player.y - foe.y) > 100, "隊友自己的位置不可被改掉");
     // CLI 讀取的狀態：隊友、傭兵、主角的傷害分開列，而且能轉成 JSON
     W.meter = { list: [{ key: "zeal", damage: 30 }, { key: "merc", damage: 5 }, { key: "aura", damage: 0 }] }; g.world.meter = { list: [{ key: "fireball", damage: 7 }] };
     const rep = JSON.parse(JSON.stringify(a.report())); assert.deepEqual(rep.members[0].damage, { own: 30, merc: 5, top: [{ skill: "zeal", damage: 30 }, { skill: "merc", damage: 5 }] }); assert.equal(rep.hero.own, 7); assert.equal(rep.seconds, 1); assert.equal(a.status().hero, undefined, "每一步都會用到的狀態不可多算傷害");
-    foe.dead = true; g.world.time += 1; g.stepWorld(0.016); assert.ok(Math.hypot(steps.merc.x - W.player.x, steps.merc.y - W.player.y) < 1, "沒有怪就跟著隊友");
+    foe.dead = true; g.world.time += 1; g.stepWorld(0.016);
+    { // 傭兵獨立行動：沒怪時在附近自己走動，不貼著主人；重傷或離太遠才回到主人身邊
+      const gap = () => Math.hypot(steps.merc.x - W.player.x, steps.merc.y - W.player.y), first = { ...steps.merc };
+      assert.ok(gap() > 60 && gap() <= 240, "沒有怪就在附近走動：" + gap()); g.world.time += 1; g.stepWorld(0.016); assert.deepEqual(steps.merc, first, "短時間內不換位置");
+      g.world.time += 8; g.stepWorld(0.016); assert.notDeepEqual(steps.merc, first, "過一陣子換地方"); assert.ok(gap() <= 240);
+      W.merc.player.life = 20; g.world.time += 1; g.stepWorld(0.016); assert.ok(gap() < 1, "重傷回到主人身邊"); W.merc.player.life = 50; g.world.time += 1; g.stepWorld(0.016); assert.ok(gap() < 1, "還沒養好傷不出去"); W.merc.player.life = 90; g.world.time += 1; g.stepWorld(0.016); assert.ok(gap() > 60);
+      const at = W.merc.player.x; W.merc.player.x = W.player.x + 500; g.world.time += 1; g.stepWorld(0.016); assert.ok(gap() < 1, "落後太多先趕回來"); W.merc.player.x = at; g.world.time += 1; g.stepWorld(0.016); assert.ok(gap() > 60);
+      // 主角自己的傭兵也一樣，而且主角的位置只在那一步內借用
+      const hero = g.world.player, spot = []; g.frameGuard ??= { run: (label, fn) => fn(), fail() {} }; const raw = g.frameGuard.run;
+      g.world.merc = { standing: true, player: { x: hero.x + 5, y: hero.y, life: 9, maxLife: 9 } }; Object.assign(hero, { facingX: 1, facingY: 0 });
+      assert.equal(a.leadMerc(true), true); const was = { x: hero.x, y: hero.y };
+      const lead = (label) => { g.world.time += 1; g.frameGuard.run(label, () => spot.push({ x: hero.x, y: hero.y })); return Math.hypot(spot.at(-1).x - was.x, spot.at(-1).y - was.y); };
+      assert.ok(lead("merc") > 60 && lead("merc") <= 240); assert.equal(lead("skills"), 0, "只有傭兵那一步"); assert.deepEqual([hero.x, hero.y, hero.facingX, hero.facingY], [was.x, was.y, 1, 0]);
+      const prey = { x: was.x + 200, y: was.y, life: 9, radius: 12, dead: false, rank: "normal" }, other = { ...prey, x: was.x + 215, y: was.y + 20 }; g.world.enemies.push(prey, other); lead("merc"); assert.ok(Math.hypot(spot.at(-1).x - prey.x, spot.at(-1).y - prey.y) < 70, "上前打附近的怪");
+      prey.dead = other.dead = true; a.leadMerc(false); assert.equal(lead("merc"), 0, "關掉就跟原版一樣"); assert.equal(g.frameGuard.run, raw); g.world.merc = undefined;
+    }
     // 換地圖與收隊：飛在半空的東西要收掉
     const fly = { sprite: { visible: true, destroyed: false }, dead: false }; W.projectiles.push(fly); g.world.act = 1; g.stepWorld(0.016); assert.equal(fly.dead, true); assert.equal(fly.sprite.visible, false); assert.equal(W.projectiles.length, 0);
     a.destroy(); console.log("✔ 隊友輸出和本人一致的條件、傭兵上前作戰與換地圖清理通過");
@@ -558,7 +591,7 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     const state = (W, name) => { const k = states.get(W) || states.set(W, {}).get(W); return k[name] ||= name === "barbarian" ? { buffs: {}, commandUntil: -Infinity } : name === "druid" ? { spirit: null } : { borne: new Map() }; };
     const src = FAKE_NATIVE_SRC.replace("import{kitOf,", "import{gearCasts,gearPassives,castReady,shoutEnds,addAura,dropAura,dropItem,dropKinds,kitOf,") + "aj={battleOrders:{kind:`buff`,ends:e=>shoutEnds(e).battleOrders}};i={caster:{player:t.player,synergy:25}},addAura(e,i),iF.set(e,i);i&&i.id!==r?.id&&(dropAura(e,i),iF.delete(e));n=dropItem(this.world,t.x,t.y+8,{...e?dropKinds.superUnique:dropKinds.champion});";
     // 內容要認得出來：aurasOf 靠 from 的三種字串，skillStates 靠 keys().sort().map
-    const kl = new Map([["barbarian", (W) => states.get(W)?.barbarian], ["druid", (W) => states.get(W)?.druid], ["paladin", (W) => states.get(W)?.paladin]]);
+    const kl = new Map([["barbarian", (W) => states.get(W)?.barbarian], ["druid", (W) => states.get(W)?.druid], ["paladin", (W) => states.get(W)?.paladin], ["merc", (W) => states.get(W)?.merc], ["curses", (W) => states.get(W)?.curses]]);
     const aurasOf = (W) => { const out = own(W).map(([id, level]) => ({ id, level, from:`own` })); if (W.none) out.push({ from:`gear` }); for (const s of bag(W)) out.push({ id: s.id, level: s.level, from:`mercenary` }); return out; };
     const extra = { shoutEnds: () => ({}), castReady: () => 0, gearCasts: () => ({}), gearPassives: {}, aurasOf, skillStates: e=>[...kl.keys()].sort().map((t) => [t, kl.get(t)(e)]),
       addAura: (W, s) => { bag(W).push(s); state(W, "paladin"); }, dropAura: (W, s) => auras.set(W, bag(W).filter((x) => x !== s)), dropKinds: { horde: { source: "horde" }, actBoss: { source: "actBoss" } }, dropItem: (_w, _x, _y, o) => drops.push(o) };
@@ -575,6 +608,23 @@ process.on("exit", (code) => { if (code === 0 && !finished) { console.error("mod
     assert.equal(foe.xp, 200, "三人：經驗兩倍"); let items = 0; const log = g.world.dropLog, gold = { kind: "gold", value: 100, dead: false }; g.world.pickups.push(gold); for (let i = 0; i < 400; i++) log.push({ source: "actBoss", name: "x", ilvl: 90 }); log.push({ source: "essence", name: "y" }); run(0.1); items = drops.length;
     assert.ok(items > 370 && items < 440, "三人約兩倍掉落：" + items); assert.equal(drops[0].itemLevel, 90); assert.ok(drops.every((d) => d.source === "actBoss"), "精華等特殊掉落不變"); assert.equal(gold.value, 202); run(1); assert.equal(gold.value, 202, "金幣只加一次"); assert.equal(foe.xp, 200);
     assert.deepEqual([a.report().rewards.xp, a.report().rewards.loot], [2, 2.02]);
+    { // 怪物易傷：每個場景各記一份，寫回時用自己那份整個蓋掉（遊戲的做法）。合併後同種取最強、不同種相加
+      const reg = (W) => { const k = states.get(W) || states.set(W, {}).get(W); return k.curses ||= new Map(); }, write = (e, rec) => { let n = 0; for (const c of rec.curses.values()) n += c.amplify; e.damageTaken = 1 + n; };
+      const lay = (W, key, amplify, left) => { const m = reg(W), rec = m.get(foe) || m.set(foe, { curses: new Map() }).get(foe); rec.curses.set(key, { amplify, left }); write(foe, rec); return rec.curses.get(key); };
+      lay(g.world, "innerSight", 0.4, 1e9); run(0.2); assert.equal(foe.damageTaken, 1.4, "主角傭兵的內視");
+      lay(P, "innerSight", 0.16, 1e9); assert.equal(+foe.damageTaken.toFixed(2), 1.16, "遊戲自己會蓋掉"); run(0.2); assert.equal(foe.damageTaken, 1.4, "弱的不可蓋掉強的");
+      const cry = lay(S, "battleCry", 0.2, 2); run(0.2); assert.equal(+foe.damageTaken.toFixed(2), 1.6, "不同種相加");
+      const stepWas = proto.stepWorld, seenAt = []; proto.stepWorld = function () { if (this === g) return; seenAt.push(+foe.damageTaken.toFixed(2)); write(foe, reg(this.world).get(foe) || { curses: new Map() }); }; run(0.05); assert.deepEqual(seenAt, [1.6, 1.6], "每名隊友出手時都要看到完整的易傷"); proto.stepWorld = stepWas;
+      run(4); assert.ok(!reg(S).get(foe).curses.has("battleCry") && !(cry.left > 0), "沒有人倒數的要自己消失"); assert.equal(foe.damageTaken, 1.4);
+      reg(g.world).get(foe).curses.clear(); run(0.2); assert.equal(+foe.damageTaken.toFixed(2), 1.16, "強的消失就換次強的"); lay(g.world, "innerSight", 0.4, 1e9); run(0.2);
+      a.dismiss(); assert.equal(foe.damageTaken, 1.4, "收隊後只剩主角自己的"); reg(g.world).clear(); foe.damageTaken = 1;
+      worlds = []; assert.equal((await a.assemble([{ cls: "paladin" }, { cls: "sorceress" }], {})).ok, true); run(1);
+      // 冰霜暴躁怪的狼獾之心：主人以外的人也要有，等級照傭兵；主人不重複給
+      states.get(g.world).merc = { picks: ["heartOfWolverine"], dead: false, body: { standing: true }, stats: { level: 90, skills: [{ id: "maul", d2Level: 20 }] }, player: { x: g.world.player.x, y: g.world.player.y, allSkills: 5 } };
+      state(g.world, "druid").spirit = null; run(1); assert.deepEqual([worlds[1]].map((W) => { const x = states.get(W).druid.spirit; return [x.kind, x.d2, x.gear, x.sprite]; }), [["heartOfWolverine", 25, true, null]]); assert.equal(states.get(g.world).druid.spirit, null, "主人已經有了");
+      states.get(g.world).merc.dead = true; run(1); assert.equal(states.get(worlds[1]).druid.spirit, null, "傭兵倒地就沒有");
+      foe.xp = 200;
+    }
     a.dismiss(); assert.equal(bag(g.world).length, 0, "收隊要收回靈氣"); assert.equal(state(g.world, "barbarian").buffs.orders, undefined); assert.equal(state(g.world, "druid").spirit, null); assert.equal(foe.xp, 100); assert.equal(Object.hasOwn(g.world, "dropLog"), false);
     g.hero = { kit: g.kit, level: 20, xp: 0, build: { level: 20, skills: [], history: Array(19).fill("level"), attributes: {} } }; const ownBuff = { until: g.world.time + 100, life: 2, guard: 2, skill: "battleOrders" }; state(g.world, "barbarian").buffs.orders = ownBuff;
     assert.equal((await a.assemble([{ cls: "amazon", self: true }, { cls: "paladin" }])).ok, true); run(1); assert.equal(bag(g.world).length, 2, "分身與其他隊友的靈氣各自保留"); a.dismiss(); assert.equal(state(g.world, "barbarian").buffs.orders, ownBuff, "收隊不可清除主角自己的戰嘯");

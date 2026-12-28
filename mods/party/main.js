@@ -335,6 +335,7 @@ async function gather(api) {
     merc: pick.merc,
     stance: readPick(api).stance,
     rewards: api.settings.get("partyRewards") !== false,
+    freeMercs: api.settings.get("freeMercs") !== false,
     reviveSec: api.settings.get("reviveSec"),
     damageTaken: api.settings.get("teammateDamageTaken"),
   });
@@ -351,7 +352,7 @@ export default {
   onLoad(api) {
     state = null; crew = actorsLib.createActors(api.game, (level, msg) => (api.log[level] || api.log.error)(msg));
     hookButton(api);
-    api.onCleanup(() => { screen?.close(); screen = null; release(); unhookButton(); crew.dismiss(); crew.stopCamp(); api.ui.setBanner([]); });
+    api.onCleanup(() => { screen?.close(); screen = null; release(); unhookButton(); crew.dismiss(); crew.leadMerc(false); crew.stopCamp(); api.ui.setBanner([]); });
   },
   onCamp(_ctx, api) {
     hookButton(api);
@@ -362,6 +363,7 @@ export default {
     if (!ctx.inRun) return;
     hookButton(api);
     if (screen?.isOpen()) { screen.close(); release(); } // 開著畫面時自動戰鬥進場：不可留著擋住操作
+    crew.leadMerc(api.settings.get("freeMercs") !== false); // 自己的傭兵：沒帶隊友也一樣獨立行動
     toughen(api, 0); // 上一場可能有隊友、這一場沒有：直接重刷不經過營地，一定要先還原
     state = { worldId: ctx.worldId, pick: readPick(api), levels: {}, seen: {}, note: "", last: null };
     return gather(api);
