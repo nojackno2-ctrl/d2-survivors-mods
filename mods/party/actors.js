@@ -621,11 +621,17 @@ const actorsLib = (() => {
       }, wait);
     }
     // 遊戲的介面層是置中縮放的 800×600：量實際位置，靠到和官方傭兵頭像同一直線
-    function alignStrip(strip) {
-      const at = strip?.getBoundingClientRect?.();
+    let lastAlignEl = null, lastAlignW = 0, lastAlignH = 0;
+    function alignStrip(el) {
+      if (!el) return;
+      const win = access.document?.defaultView;
+      const vw = win?.innerWidth || 0, vh = win?.innerHeight || 0;
+      if (el === lastAlignEl && vw > 0 && vw === lastAlignW && vh === lastAlignH) return;
+      const at = el.getBoundingClientRect?.();
       if (!(at?.width > 0)) return;
+      lastAlignEl = el; lastAlignW = vw; lastAlignH = vh;
       const scale = at.width / FACE.w, want = 6 * scale;
-      if (Math.abs(at.left - want) > 1) strip.style.left = (parseFloat(strip.style.left) || 0) + (want - at.left) / scale + "px";
+      if (Math.abs(at.left - want) > 1) el.style.left = (parseFloat(el.style.left) || 0) + (want - at.left) / scale + "px";
     }
     function paintFaces() {
       if (party.actors.length && (party.paints = (party.paints || 0) + 1) % 30 === 1) alignStrip(strip);
@@ -994,6 +1000,10 @@ const actorsLib = (() => {
     function shareKills(g, w) {
       if (!(party.opts.xpShare > 0) && !party.actors.some((a) => a.self) || !Array.isArray(w.enemies)) return;
       const watch = party.watch ??= [];
+      if ((g.level || 0) >= MAX_LEVEL && !party.actors.some((a) => (a.F?.level || 0) < MAX_LEVEL)) {
+        if (watch.length) watch.length = 0;
+        return;
+      }
       if ((g.level || 0) >= MAX_LEVEL) {
         let xp = 0;
         for (const e of watch) xp += killXp(e);
@@ -1415,7 +1425,8 @@ const actorsLib = (() => {
     function bare(cls) {
       try { const worn = getGame()?.equippedOf?.(cls) || {}; return ["weapon", "head", "body", "gloves", "belt", "boots", "amulet", "ring1", "ring2"].filter((k) => !worn[k]?.base); } catch { return []; }
     }
-    const api = { prepare, roster, assemble, dismiss, commit, status, report, setStances: (map) => { if (party) party.opts.stance = { ...map }; }, face, say, bare, startCamp, stopCamp, leadMerc, campFaces, destroy, route,
+    const count = () => party && party.world === (getGame()?.world ?? party.world) ? party.actors.length : 0;
+    const api = { prepare, roster, assemble, dismiss, commit, status, count, report, setStances: (map) => { if (party) party.opts.stance = { ...map }; }, face, say, bare, startCamp, stopCamp, leadMerc, campFaces, destroy, route,
       // 自動地圖用的即時座標（唯讀）：隊友、陣亡屍體位置、各隊友傭兵
       automapMembers: () => party && party.world === (getGame()?.world ?? party.world)
         ? party.actors.map((a) => ({

@@ -528,6 +528,14 @@ function buildHomeArt({ origArt, town, pages, entry, makeGrid, decodeBlocked }) 
   return { ...origArt, manifest, map, grid: makeGrid ? makeGrid(map, town.file) : map, looks };
 }
 
+let pendingUnloadTimer = null;
+function clearPendingUnload() {
+  if (pendingUnloadTimer) {
+    clearInterval(pendingUnloadTimer);
+    pendingUnloadTimer = null;
+  }
+}
+
 function createController(api) {
   let disposed = false;
   let origArt = null;
@@ -700,6 +708,7 @@ function createController(api) {
       const origUpdate = view.update.bind(view);
       view.update = function (hero, dt, hover) {
         const res = origUpdate(hero, dt, hover);
+        if (disposed) return res;
         for (let i = 0; i < pathWalkers.length; i++) {
           const w = pathWalkers[i];
           const n = w.npc;
@@ -1596,15 +1605,18 @@ function createController(api) {
       try { native.musicFn("town"); } catch {}
     }
     // 停用時正開著傳送點、商店或還在切換：等玩家回到營地畫面再換回原營地
+    clearPendingUnload();
     const leftover = g?.camp?.art, home = origArt;
     if (leftover && home && customArts.has(leftover) && !restoreOnDispose) {
       const timer = setInterval(() => {
-        if (g.camp && g.camp.art !== leftover || !g.camp) return clearInterval(timer);
+        if (pendingUnloadTimer !== timer) return clearInterval(timer);
+        if (g.camp && g.camp.art !== leftover || !g.camp) { clearPendingUnload(); return; }
         if (g.state !== "camp" || g.swapping || g.trade) return;
-        clearInterval(timer);
+        clearPendingUnload();
         try { g.layCamp(home, null, true); } catch {}
       }, 400);
       timer?.unref?.();
+      pendingUnloadTimer = timer;
     }
     api.ui.setWaypointActs?.(null);
     lastWpActsSig = "";
@@ -1701,6 +1713,7 @@ let ctrl = null;
 
 export default {
   onLoad(api) {
+    clearPendingUnload();
     ctrl?.unload();
     ctrl = createController(api);
     api.onCleanup(() => { ctrl?.unload(); ctrl = null; });

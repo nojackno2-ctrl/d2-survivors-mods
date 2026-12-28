@@ -75,7 +75,7 @@ let pApi = null, pData = null, pEnabled = false, pReady = null, pStarting = fals
 let pGameHooks = [], pStepHook = null, pQuestHook = null, pQuest = null, pWorld = null, pDirty = false, pSavedAt = 0, pRunXp = 0, pKills = 0, pStacks = 0;
 let pSeen = new WeakSet(), pSavedLives = new WeakSet(), pCached = new Map(), pActors = new Set(), pCast = new WeakMap(), pFlags = {}, pButton = "", pNotice = 0, pMates = null;
 // 突破抗性：只在有人點核心第四項時才掛載怪物 accessor，並追蹤目前執行的 world 以避免多人共用怪物重複相乘。
-let pActiveWorld = null, pMainFloorPts = 0, pHookedMonsters = new Set(), pHookedMap = new WeakMap(), pConvertMap = null;
+let pActiveWorld = null, pActiveStepPts = null, pMainFloorPts = 0, pHookedMonsters = new Set(), pHookedMap = new WeakMap(), pConvertMap = null;
 let pFloorHits = 0, pFloorBoosted = 0;
 // 經驗條：掛接 hud.update 與 hud.d2.xpLines，僅在數值變動時更新文字與樣式。
 let pHud = null, pHudHook = null, pHudD2 = null, pXpLinesHook = null;
@@ -106,7 +106,7 @@ function pPrimary(instance, cls) {
 const pLeft = b => Math.max(0, paragonCore.points(pStore().level) - paragonCore.spent(b));
 const pNodeLeft = b => Math.max(0, Math.min(25, Math.floor(pStore().level / 50)) - pSum(b.nodes.map(n => n.rank)));
 const pNodeRank = (b, id) => b?.nodes?.find(n => n.id === id)?.rank || 0;
-const pIsCamp = () => !!pEnabled && pApi?.game.raw() === pGame && !!pGame?.camp && (pGame.state === "camp" || (pGame.state === "character" && pGame.characterReturn !== "playing"));
+const pIsCamp = () => !!pEnabled && pApi?.game?.raw?.() === pGame && !!pGame?.camp && (pGame.state === "camp" || (pGame.state === "character" && pGame.characterReturn !== "playing"));
 const pHeroLevel = () => Number(pGame?.world?.player?.cls === pClass() ? pGame.world.player.level : (pGame?.level ?? 0)) || 0;
 function pKeyCodes(action) {
   const def = P_DEFAULT_KEYS[action] || [];
@@ -136,8 +136,13 @@ function pCharBlockedDom(doc) {
 }
 function pWrite() { if (pData && pDirty) { if (pApi.storage.set("state", pData)) { pDirty = false; pSavedAt = Date.now(); } } }
 function pMark() { pDirty = true; }
+function pIsFullActor(actor) {
+  const p = actor?.world?.player;
+  return !!(actor && typeof actor === "object" && typeof actor.refreshGear === "function" && p && (actor === pGame || (actor.save && typeof actor.save === "object" && ((p.resist && typeof p.resist === "object") || Number.isFinite(p.strength)))));
+}
 function pEligible(instance, cls) {
-  if (!pEnabled || !pGame || pApi.game.raw() !== pGame || !cls || (instance !== pGame && (Object.getPrototypeOf(instance) !== pGame || Object.getPrototypeOf(instance.world || {}) !== pGame.world || pApi.settings.get("mates") === false))) return false;
+  const matesOn = pMates !== null ? pMates : pApi?.settings?.get?.("mates") !== false;
+  if (!pEnabled || !pGame || pApi?.game?.raw?.() !== pGame || !cls || (instance !== pGame && (Object.getPrototypeOf(instance) !== pGame || Object.getPrototypeOf(instance.world || {}) !== pGame.world || !matesOn))) return false;
   const player = instance.world?.player;
   const level = player?.cls === cls ? player.level : instance.kit?.id === cls ? instance.level : (pGame.save?.heroes?.[cls]?.run?.run?.level || pGame.save?.heroes?.[cls]?.kept?.run?.level || 0);
   return Number(level) >= 99;
@@ -173,13 +178,25 @@ function pCastAdjust(instance, forceZero = false) {
   pCast.set(player, { bonus: target, base, speed, had, value, afterBase: player.castBase, afterSpeed: player.castSpeed });
 }
 function pRefresh(instance, full = false) {
+  if (!pIsFullActor(instance)) return;
   const player = instance?.world?.player, wasFull = full && player && player.life >= player.maxLife - 1e-7;
-  try { instance?.refreshGear?.(); if (wasFull && player.life > 0) player.life = player.maxLife; } catch (e) { pApi?.log.warn("巔峰加成重算失敗：" + (e?.message || e)); }
+  const swapMode = instance !== pGame && pGame?.save && instance.save !== pGame.save && instance.save.mode !== pGame.save.mode;
+  const prevMode = swapMode ? instance.save.mode : null;
+  if (swapMode) instance.save.mode = pGame.save.mode;
+  try { instance.refreshGear(); if (wasFull && player.life > 0) player.life = player.maxLife; }
+  catch (e) { pApi?.log.warn("巔峰加成重算失敗：" + (e?.message || e)); }
+  finally { if (swapMode) instance.save.mode = prevMode; }
 }
 function pRefreshAll(full = false) { pSyncFloorState(); for (const actor of [...pActors]) pRefresh(actor, full && actor === pGame); }
 function pPruneActors() {
-  for (const actor of [...pActors]) if (actor !== pGame && Object.getPrototypeOf(actor.world || {}) !== pGame?.world) {
-    pRefresh(actor); pCastAdjust(actor, true); pActors.delete(actor);
+  for (const actor of [...pActors]) {
+    if (actor === pGame) continue;
+    const isFull = pIsFullActor(actor);
+    if (!isFull || Object.getPrototypeOf(actor.world || {}) !== pGame?.world) {
+      if (isFull) pRefresh(actor);
+      try { pCastAdjust(actor, true); } catch (_) {}
+      pActors.delete(actor);
+    }
   }
 }
 
@@ -246,7 +263,7 @@ function pHookMonster(m) {
       if (!w || !pMainFloorPts || this.dead || this.rank === "breakable") return base;
       const el = w.element;
       if (!el) return base;
-      const pts = pWorldFloorPts(w);
+      const pts = pActiveStepPts !== null ? pActiveStepPts : pWorldFloorPts(w);
       if (pts <= 0) return base;
       const split = pLookupSplit(w);
       if (split === false) return base;
@@ -283,7 +300,7 @@ function pRestoreAllMonsters() {
 function pPruneDeadMonsters() {
   if (!pHookedMonsters.size) return;
   if (!pFloorAny()) { pRestoreAllMonsters(); return; }
-  for (const m of [...pHookedMonsters]) if (m.dead) pRestoreMonster(m);
+  for (const m of pHookedMonsters) if (m.dead) pRestoreMonster(m);
 }
 function pScanEnemies(w) {
   if (!w || !pFloorAny() || !Array.isArray(w.enemies)) return;
@@ -303,7 +320,7 @@ function pInstall(g) {
       const item = pCharm(this, cls); return item ? [...list, item] : list;
     });
     const refresh = pApi.game.wrap(g, "refreshGear", original => function (...args) {
-      const result = original.apply(this, args); if (pEnabled) pActors.add(this); pCastAdjust(this, !pEnabled); return result;
+      const result = original.apply(this, args); if (pEnabled && pIsFullActor(this)) pActors.add(this); pCastAdjust(this, !pEnabled); return result;
     });
     if (charm) pGameHooks.push(charm); else pFlags.charm = false;
     if (refresh) pGameHooks.push(refresh); else pFlags.refresh = false;
@@ -324,10 +341,11 @@ function pInstall(g) {
     pStepHook = pApi.game.wrap(target, "stepWorld", original => function (...args) {
       const w = this.world;
       if (pEnabled && pFlags.floor && pMainFloorPts > 0 && w) {
-        if (this !== pGame && Object.getPrototypeOf(this) === pGame && Object.getPrototypeOf(w) === pGame.world) pActors.add(this);
+        if (this !== pGame && pIsFullActor(this) && Object.getPrototypeOf(this) === pGame && Object.getPrototypeOf(w) === pGame.world) pActors.add(this);
         if (w === pGame?.world) pScanEnemies(w);
-        const prev = pActiveWorld; pActiveWorld = w;
-        try { return original.apply(this, args); } finally { pActiveWorld = prev; }
+        const prev = pActiveWorld, prevPts = pActiveStepPts;
+        pActiveWorld = w; pActiveStepPts = pWorldFloorPts(w);
+        try { return original.apply(this, args); } finally { pActiveWorld = prev; pActiveStepPts = prevPts; }
       }
       return original.apply(this, args);
     });
@@ -372,13 +390,13 @@ function pEnsureCharPanel() {
   return pCharPanel;
 }
 function pSyncCharPanel() {
-  if (!pEnabled || !pGame || pApi?.game?.raw() !== pGame || !pStore()) return;
+  if (!pEnabled || !pGame || pApi?.game?.raw?.() !== pGame || !pStore()) return;
   const panel = pEnsureCharPanel();
   if (!panel) return;
   panel.attach(pGame, pModel(), pCharCallbacks());
 }
 function pCharKeydown(e) {
-  if (!pEnabled || !pGame || pApi?.game?.raw() !== pGame || !pStore()) return;
+  if (!pEnabled || !pGame || pApi?.game?.raw?.() !== pGame || !pStore()) return;
   if (e.defaultPrevented || pPanel?.isOpen() || pIsTypingTarget(e.target)) return;
   const doc = pApi?.game?.document;
   const ch = doc?.getElementById?.("character");
@@ -584,7 +602,7 @@ function pDetachHud() {
   pHudHook = null; pHud = null; pXpVanilla = null;
 }
 function pXpBarEligible(state) {
-  if (!pEnabled || !pGame || pApi?.game.raw() !== pGame || !pStore()) return false;
+  if (!pEnabled || !pGame || pApi?.game?.raw?.() !== pGame || !pStore()) return false;
   if (Number.isFinite(state?.level) && state.level < 99) return false;
   return pEligible(pGame, pClass());
 }
@@ -640,7 +658,7 @@ function pAttachHud(g) {
   });
   if (!pHudHook) pHud = null;
 }
-function pDetachStep() { if (pStepHook) { try { pStepHook.restore(); } catch (_) {} } pStepHook = null; pActiveWorld = null; }
+function pDetachStep() { if (pStepHook) { try { pStepHook.restore(); } catch (_) {} } pStepHook = null; pActiveWorld = null; pActiveStepPts = null; }
 function pDetachQuest() { if (pQuestHook) { try { pQuestHook.restore(); } catch (_) {} } pQuestHook = null; pQuest = null; }
 function pAttachQuest() {
   const w = pGame?.world, q = w?.quests;
@@ -858,12 +876,12 @@ function pStartWorld() {
   pPanel?.close(); pPruneActors(); pSyncFloorState(); pAttachQuest(); pRefresh(pGame, true);
 }
 export default {
-  onLoad(api) { pEpoch++; pApi = api; pEnabled = true; const saved = api.storage.get("state", null); pData = paragonCore.clean(saved); pDirty = saved !== null && JSON.stringify(saved) !== JSON.stringify(pData); pSavedAt = Date.now(); pPrepare(); },
-  onCamp() { if (!pReady) pPrepare(); if (!pGame || pApi.game.raw() !== pGame) return; pWrite(); pDetachQuest(); pRestoreAllMonsters(); pWorld = null; pPanel?.close(); pStacks = 0; pCached.clear(); pPruneActors(); pSyncFloorState(); pRefreshAll(); pUpdateButton(); pSyncCharPanel(); },
+  onLoad(api) { pEpoch++; pApi = api; pEnabled = true; pMates = api.settings.get("mates") !== false; const saved = api.storage.get("state", null); pData = paragonCore.clean(saved); pDirty = saved !== null && JSON.stringify(saved) !== JSON.stringify(pData); pSavedAt = Date.now(); pPrepare(); },
+  onCamp() { if (!pReady) pPrepare(); if (!pGame || pApi?.game?.raw?.() !== pGame) return; pWrite(); pDetachQuest(); pRestoreAllMonsters(); pWorld = null; pPanel?.close(); pStacks = 0; pCached.clear(); pPruneActors(); pSyncFloorState(); pRefreshAll(); pUpdateButton(); pSyncCharPanel(); },
   onWorldStart() { if (!pReady) { pPrepare(); return; } pStartWorld(); },
   onTick(_dt, ctx) {
     if (!pReady) { pPrepare(); return; }
-    const g = pApi.game.raw(); if (!g) { pPanel?.close(); pDetachHud(); pDetachCharHooks(); pRestoreAllMonsters(); if (pButton) { pApi.ui.setMenuButton(null); pButton = ""; } return; }
+    const g = pApi?.game?.raw?.(); if (!g) { pPanel?.close(); pDetachHud(); pDetachCharHooks(); pRestoreAllMonsters(); if (pButton) { pApi?.ui?.setMenuButton?.(null); pButton = ""; } return; }
     if (g !== pGame) {
       pDetachQuest(); pDetachStep(); pDetachHud(); pDetachCharHooks(); pRestoreAllMonsters(); pRefreshAll(); for (const actor of pActors) pCastAdjust(actor, true);
       for (const hook of pGameHooks.reverse()) { try { hook.restore(); } catch (_) {} }

@@ -214,10 +214,21 @@ function choose(list, members) {
   return out.slice(0, SIZE);
 }
 // 營地左上角顯示已邀請的隊友（隨機的要進場才知道是誰，不顯示）
+let campFaceSig = "";
 function showInvited(api, fresh) {
-  const p = readPick(api), list = choose(available(api, p.mode), p.members.filter((m) => m !== "random"));
+  if (!crew || !api) return;
+  const p = readPick(api);
+  const g = api.game?.raw?.();
+  if (!fresh) {
+    const heroLv = g?.level ?? g?.world?.player?.level ?? 1;
+    const sig = JSON.stringify([p.mode, p.members.filter((m) => m !== "random"), heroLv, g?.kit?.id || ""]);
+    if (sig === campFaceSig) return;
+  }
+  const list = choose(available(api, p.mode), p.members.filter((m) => m !== "random"));
+  const heroLv = g?.level ?? g?.world?.player?.level ?? 1;
+  campFaceSig = JSON.stringify([p.mode, p.members.filter((m) => m !== "random"), heroLv, g?.kit?.id || ""]);
   const shown = crew.campFaces(list.map((x) => ({ cls: x.cls, name: className(api, x.cls), level: x.level })), fresh);
-  api.ui.setBannerLeft(shown > 0 ? 64 : 0); // 營地左上角有隊友頭像時讓開按鈕與文字
+  api.ui?.setBannerLeft?.(shown > 0 ? 64 : 0); // 營地左上角有隊友頭像時讓開按鈕與文字
 }
 // 指定的人不重複；重複的欄位改成隨機
 function tidy(members) {
@@ -229,7 +240,7 @@ function tidy(members) {
 // 原版按下去是傭兵畫面；改成開隊伍選單。O 鍵和點傭兵頭像不變。停用時還原。
 let button = null, held = null;
 function hookButton(api) {
-  const panel = api.game.raw()?.hud?.d2, el = panel?.partyButton;
+  const panel = api?.game?.raw?.()?.hud?.d2, el = panel?.partyButton;
   if (!el || button?.el === el) return;
   unhookButton();
   const vanilla = el.onclick, click = () => { panel.hideHover?.(); openMenu(api, vanilla ? () => vanilla.call(el) : null); };
@@ -246,7 +257,7 @@ function unhookButton() {
   button = null;
 }
 // 戰鬥中開選單時先停住，關掉再繼續
-function hold(api) { const g = api.game.raw(); if (g?.state === "playing") { g.state = "paused"; held = { g, world: g.world }; } }
+function hold(api) { const g = api?.game?.raw?.(); if (g?.state === "playing") { g.state = "paused"; held = { g, world: g.world }; } }
 function release() { const h = held; held = null; if (h && h.g.state === "paused" && h.g.world === h.world) h.g.state = "playing"; }
 
 // 原版《暗黑破壞神 2》樣式的隊伍畫面：左側石板，一人一列，按一下邀請或離開，馬上生效。
@@ -254,7 +265,9 @@ function release() { const h = held; held = null; if (h && h.g.state === "paused
 let screen = null;
 function openScreen(api, openMerc) {
   if (typeof partyPanel !== "object") return false;
-  const g = api.game.raw(), inFight = !g.camp;
+  const g = api?.game?.raw?.();
+  if (!g || !crew) return false;
+  const inFight = !g.camp;
   if (screen?.isOpen()) { screen.close(); release(); return true; }
   const write = (change) => { const p = readPick(api); change(p); api.storage.set("pick", { members: tidy(p.members), mode: p.mode, skills: p.skills, merc: p.merc, stance: p.stance }); screen.update(model()); };
   const parts = (p) => ({ named: p.members.filter((m) => m !== "random" && m !== "none" && m !== g.kit?.id), dice: p.members.filter((m) => m === "random").length });
@@ -291,14 +304,15 @@ function openScreen(api, openMerc) {
 }
 
 function openMenu(api, openMerc) {
-  if (api.game.raw()?.state !== "playing" && !api.game.raw()?.camp) return;
+  const g = api?.game?.raw?.();
+  if (!crew || (g?.state !== "playing" && !g?.camp)) return;
   if (openScreen(api, openMerc)) return;
-  const inFight = !api.game.raw().camp;
+  const inFight = !g.camp;
   hold(api);
   const pick = readPick(api);
   const everyone = crew.roster({ includeFresh: true });
   const option = (x) => [x.cls, `${className(api, x.cls)}　Lv.${x.level}${x.fresh ? tr(api, "（新角色，限代練）", "（新角色，限代练）", " (new, training only)") : x.merc ? tr(api, "　有傭兵", "　有佣兵", " + mercenary") : ""}`];
-  const members = [["random", tr(api, "隨機", "随机", "Random")], ...everyone.map(option), ["self", className(api, api.game.raw()?.kit?.id) + tr(api, "（目前職業）", "（当前职业）", " (current class)")], ["none", tr(api, "不帶", "不带", "Empty")]];
+  const members = [["random", tr(api, "隨機", "随机", "Random")], ...everyone.map(option), ["self", className(api, g?.kit?.id) + tr(api, "（目前職業）", "（当前职业）", " (current class)")], ["none", tr(api, "不帶", "不带", "Empty")]];
   const ready = everyone.filter((x) => !x.fresh).length;
   const note = tr(api, `最多帶七名隊友，連你一場八人。練過的角色有 ${ready} 個。`, `最多带七名队友，连你一场八人。练过的角色有 ${ready} 个。`, `Bring up to seven teammates for a party of eight. You have ${ready} other character(s) ready.`)
     + (ready < everyone.length ? tr(api, "\n選「代練」可以帶還沒練過的職業，從 1 級開始升級。", "\n选“代练”可以带还没练过的职业，从 1 级开始升级。", "\nTraining mode can also bring new classes from level 1.") : "");
@@ -341,22 +355,20 @@ function openMenu(api, openMerc) {
   if (!opened) release();
 }
 
-function render(api) {
-  const members = crew.status()?.members;
-  api.ui.setBannerLeft(members ? 64 : 0); // 左上角有隊友頭像時讓開
+function render(api, liveMembers = undefined) {
+  const members = liveMembers !== undefined ? liveMembers : (crew?.status?.()?.members || null);
+  api?.ui?.setBannerLeft?.(members ? 64 : 0); // 左上角有隊友頭像時讓開
   if (state && members) state.last = members;
-  if (!state) return api.ui.setBanner([]);
+  if (!state) return api?.ui?.setBanner?.([]);
   // 平常看左上角的頭像就好；只有需要說明時，或玩家想看文字時才顯示
   if (!api.settings.get("showBanner")) return api.ui.setBanner(state.note ? [state.note] : []);
   const lines = [tr(api, "隊伍", "队伍", "Party") + (state.pick.mode === "training" ? tr(api, "｜代練", "｜代练", " | Training") : "")];
-  const live = crew.status()?.members;
   if (state.note) lines.push(state.note);
-  for (const m of live || state.last || []) {
+  for (const m of members || state.last || []) {
     const hp = m.maxLife > 0 ? Math.max(0, Math.round(m.life / m.maxLife * 100)) : 0;
     const up = m.level - (state.levels[memberKey(m)] ?? m.level);
     lines.push(`${className(api, m.cls)} Lv.${m.level}${up > 0 ? `（+${up}）` : ""}　` + (m.down !== null ? tr(api, `倒地，${m.down} 秒後復活`, `倒地，${m.down} 秒后复活`, `down, back in ${m.down}s`) : `${hp}%`));
   }
-  if (live) state.last = live;
   api.ui.setBanner(lines);
 }
 
@@ -397,24 +409,26 @@ async function gather(api) {
 
 export default {
   onLoad(api) {
-    state = null; crew = actorsLib.createActors(api.game, (level, msg) => (api.log[level] || api.log.error)(msg));
+    state = null; campFaceSig = ""; crew = actorsLib.createActors(api.game, (level, msg) => (api.log[level] || api.log.error)(msg));
     automap = typeof partyAutomapLib === "object" ? partyAutomapLib.createOverlay(api.game, {
       isEnabled: () => api.settings.get("automapParty") !== false,
       getItems: (g) => automapItems(api, g),
     }) : null;
     automap?.ensureHook();
     hookButton(api);
-    api.onCleanup(() => { automap?.destroy(); automap = null; screen?.close(); screen = null; release(); unhookButton(); crew.dismiss(); crew.leadMerc(false); crew.campFaces(null); crew.stopCamp(); api.ui.setBannerLeft(0); api.ui.setBanner([]); });
+    api.onCleanup(() => { automap?.destroy(); automap = null; screen?.close(); screen = null; release(); unhookButton(); crew?.dismiss?.(); crew?.leadMerc?.(false); crew?.campFaces?.(null); crew?.stopCamp?.(); campFaceSig = ""; api?.ui?.setBannerLeft?.(0); api?.ui?.setBanner?.([]); });
   },
   onCamp(_ctx, api) {
+    if (!crew) return;
     hookButton(api);
     campReady = !api.settings.get("campWalk") || crew.startCamp();
     talk.reply = null; talk.idleAt = Date.now() + 4000;
+    campFaceSig = "";
     showInvited(api, true);
     automap?.refresh(true);
   },
   onWorldStart(ctx, api) {
-    if (!ctx.inRun) return;
+    if (!ctx.inRun || !crew) return;
     hookButton(api);
     if (screen?.isOpen()) { screen.close(); release(); } // 開著畫面時自動戰鬥進場：不可留著擋住操作
     crew.leadMerc(api.settings.get("freeMercs") !== false); // 自己的傭兵：沒帶隊友也一樣獨立行動
@@ -424,18 +438,25 @@ export default {
     return gather(api);
   },
   onTick(_dt, ctx, api) {
-    if (!state) return;
+    if (!state || !crew) return;
     // 換幕、開角色畫面、巴爾之後接續下一難度都還是同一局：保留怪物倍率與隊伍狀態
     if (!ctx.inRun && ctx.worldId === state.worldId && ["travel", "character", "town", "loading", "dead"].includes(ctx.state)) return;
-    if (!ctx.inRun) { toughen(api, 0); render(api); automap?.clear(); state = null; talk.reply = null; return; }
-    toughen(api, crew.status()?.members.length || 0);
-    render(api);
+    if (!ctx.inRun) { toughen(api, 0); render(api, null); automap?.clear(); state = null; talk.reply = null; return; }
+    const showText = !!api.settings.get("showBanner");
+    const members = showText || state.last === null || api.settings.get("chat") !== "off"
+      ? (crew.status()?.members || null)
+      : null;
+    const count = members ? members.length : (crew.count?.() ?? crew.status()?.members.length ?? 0);
+    toughen(api, count);
+    if (members !== null) render(api, members);
+    else api?.ui?.setBannerLeft?.(count > 0 ? 64 : 0);
     automap?.refresh(false);
     if (state.last) fightTalk(ctx, api);
   },
   diagnostics: () => { const camp = crew?.status() ? null : crew?.camp?.(); const base = crew?.report() || (camp ? { camp } : null); const am = automap?.report?.(); return base ? (am ? { ...base, automap: am } : base) : (am?.active ? { automap: am } : null); },
-  onCampEnd() { automap?.clear(); crew.stopCamp(); crew.campFaces(null); api.ui.setBannerLeft(0); },
+  onCampEnd(_ctx, api) { automap?.clear(); crew?.stopCamp?.(); crew?.campFaces?.(null); campFaceSig = ""; api?.ui?.setBannerLeft?.(0); },
   onCampTick(ctx, api) {
+    if (!crew) return;
     if (!campReady) campReady = crew.startCamp(); // 其他角色的外觀還沒載入完時再試
     showInvited(api);
     automap?.refresh(false);

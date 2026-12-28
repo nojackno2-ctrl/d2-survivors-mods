@@ -2,7 +2,7 @@
   "schema": 1,
   "specVersion": "0.2.0",
   "id": "community.paragon",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "authors": ["Community"],
   "stage": "script",
   "kind": "feature",

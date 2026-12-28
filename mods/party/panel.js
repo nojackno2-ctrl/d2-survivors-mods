@@ -2,7 +2,7 @@ const partyPanel = (() => {
   function create({ game, document: doc, lang, tr, wrapText }) {
     let root = null, panel = null, d2 = null, previous = null, model = null, handlers = null, offset = 0, oldFocus = null, panelToken = null;
     const label = (tw, en) => typeof tr === "function" ? (tr(tw, tw, en) || (lang === "en" ? en : tw)) : (lang === "en" ? en : tw);
-    const classes = { amazon: ["亞馬遜", "Amazon"], sorceress: ["魔法使", "Sorceress"], necromancer: ["死靈法師", "Necromancer"], paladin: ["聖騎士", "Paladin"], barbarian: ["野蠻人", "Barbarian"], druid: ["德魯伊", "Druid"], assassin: ["刺客", "Assassin"], warlock: ["Warlock", "Warlock"] };
+    const classes = { amazon: ["亞馬遜", "Amazon"], sorceress: ["魔法使", "Sorceress"], necromancer: ["死靈法師", "Necromancer"], paladin: ["聖騎士", "Paladin"], barbarian: ["野蠻人", "Barbarian"], druid: ["德魯伊", "Druid"], assassin: ["刺客", "Assassin"], warlock: ["術士", "Warlock"] };
     const className = cls => classes[cls] ? label(...classes[cls]) : (cls || "");
     const place = (el, x, y, w, h) => Object.assign(el.style, { position: "absolute", left: x + "px", top: y + "px", width: w + "px", height: h + "px" });
     const text = (value, font, color, width) => d2.canvas(String(value ?? ""), font, color, { maxWidth: width });

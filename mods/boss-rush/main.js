@@ -68,6 +68,7 @@ let audioModPromise = null;
 let audioMod = null;
 let hookedGame = null;
 let hooksInstalled = false;
+let gameHookHandles = [];
 
 function makeChamberStretch() {
   return { area: { name: CHAMBER_AREA.name, floor: CHAMBER_AREA.floor, scenery: CHAMBER_AREA.scenery }, start: 0, end: Infinity, act: CHAMBER_ACT, index: 0 };
@@ -232,21 +233,32 @@ function clearActorFromObstacles(g, actor, radiusFallback = 16) {
   return false;
 }
 
+function uninstallGameHooks() {
+  while (gameHookHandles.length) {
+    const h = gameHookHandles.pop();
+    try { h?.restore?.(); } catch {}
+  }
+  hookedGame = null;
+  hooksInstalled = false;
+}
+
 function installGameHooks(api) {
   const g = gameRaw(api);
   if (!g || typeof api?.game?.wrap !== "function") return false;
   if (hooksInstalled && hookedGame === g) return true;
+  uninstallGameHooks();
   hookedGame = g;
   hooksInstalled = true;
 
   if (typeof g.updateTerrain === "function") {
-    api.game.wrap(g, "updateTerrain", (orig) => function (...args) {
+    const h = api.game.wrap(g, "updateTerrain", (orig) => function (...args) {
       if (isOwnWorld(this?.world) && state?.chamberApplied) return undefined;
       return orig.apply(this, args);
     });
+    if (h) gameHookHandles.push(h);
   }
   if (typeof g.introduceAct === "function") {
-    api.game.wrap(g, "introduceAct", (orig) => function (...args) {
+    const h = api.game.wrap(g, "introduceAct", (orig) => function (...args) {
       if (isOwnWorld(this?.world) && state?.chamberApplied) {
         if (state.active) {
           hideActCard(this);
@@ -257,9 +269,10 @@ function installGameHooks(api) {
       }
       return orig.apply(this, args);
     });
+    if (h) gameHookHandles.push(h);
   }
   if (typeof g.enterAct === "function") {
-    api.game.wrap(g, "enterAct", (orig) => function (...args) {
+    const h = api.game.wrap(g, "enterAct", (orig) => function (...args) {
       const res = orig.apply(this, args);
       if (isOwnWorld(this?.world) && state?.chamberApplied) {
         const stretch = makeChamberStretch();
@@ -270,6 +283,7 @@ function installGameHooks(api) {
       }
       return res;
     });
+    if (h) gameHookHandles.push(h);
   }
   return true;
 }
@@ -528,7 +542,7 @@ export default {
   onLoad(api) {
     state = { record: loadRecord(api), active: false, finished: false, settled: true, worldId: 0, wave: 0, kills: 0, queue: [], alive: new Map(), restUntil: null, leaveUntil: null, chamberApplied: false, chamberLoading: false, chamberFailed: false, chamberBackup: null, spawnCleared: false };
     installGameHooks(api);
-    api.onCleanup(() => { restoreChamber(api, state?.chamberBackup); release(api); settle(api, "cleanup", api.ctx.elapsedSec); api.ui.setBanner([]); });
+    api.onCleanup(() => { uninstallGameHooks(); restoreChamber(api, state?.chamberBackup); release(api); settle(api, "cleanup", api.ctx.elapsedSec); api.ui.setBanner([]); });
   },
   onWorldStart(ctx, api) {
     if (state.worldId !== ctx.worldId) { restoreChamber(api, state.chamberBackup, { restoreSound: false }); settle(api, "worldChanged", ctx.elapsedSec); }
@@ -602,5 +616,5 @@ export default {
       },
     },
   },
-  onUnload(api) { restoreChamber(api, state?.chamberBackup); release(api); settle(api, "unload", api.ctx.elapsedSec); api.ui.setBanner([]); state = null; hookedGame = null; hooksInstalled = false; },
+  onUnload(api) { uninstallGameHooks(); restoreChamber(api, state?.chamberBackup); release(api); settle(api, "unload", api.ctx.elapsedSec); api.ui.setBanner([]); state = null; },
 };

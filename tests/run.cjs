@@ -493,7 +493,7 @@ console.log("✔ 三個 mod 清單、save: shared、無精華設定、allowHardc
 
 // 4f. 頭目連戰：固定世界之石大殿（地面、佈景、燈光、地名、小地圖、音樂、不改 world.act、其他局不受影響、載入失敗退回、停用還原、避開障礙）
 {
-  assert.equal(bossRush.manifest.version, "2.1.1");
+  assert.equal(bossRush.manifest.version, "2.1.2");
   assert.ok(bossRush.manifest.permissions.includes("game"));
   for (const [lang, lines] of Object.entries(bossRush.manifest.guide)) {
     assert.ok(lines.length >= 1 && lines.length <= 12, `guide.${lang} 行數超過上限`);

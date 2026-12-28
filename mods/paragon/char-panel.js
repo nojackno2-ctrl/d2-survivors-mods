@@ -113,6 +113,11 @@ const paragonCharPanel = (() => {
       r.xpFill = bar.fill;
       root.append(bar.wrap);
       r.xpWrap = bar.wrap;
+      paragonD2.bindHover(r.xpWrap, game, () => {
+        const cur = model;
+        if (!cur) return null;
+        return cur.under99 ? [{ text: cur.text?.under99 || "", color: "grey" }] : [{ text: cur.progress, color: "white" }];
+      });
       r.ptsLbl = makeEl("div", "pgd2-abs pgd2-center", half(BOX.points, 0), root);
       r.ptsVal = makeEl("div", "pgd2-abs pgd2-center", half(BOX.points, 1), root);
       r.auto = makeEl("div", "pgd2-abs pgd2-center", inner(BOX.auto), root);
@@ -291,7 +296,6 @@ const paragonCharPanel = (() => {
       setText(r.lvVal, String(m.level), "font16", "gold", 50);
       setText(r.xpPct, m.under99 ? (t.under99Short || "Lv.99") : `${Math.floor(m.percent)}%`, "font8", m.under99 ? "grey" : "white", 138);
       r.xpFill.style.width = `${m.under99 ? 0 : m.percent}%`;
-      paragonD2.bindHover(r.xpWrap, game, () => m.under99 ? [{ text: t.under99, color: "grey" }] : [{ text: m.progress, color: "white" }]);
       setText(r.ptsLbl, t.pointsShort || "未分配", "font8", "white", 82);
       setText(r.ptsVal, String(m.left), "font16", m.left > 0 ? "green" : "grey", 82);
       setText(r.auto, m.autoShort || m.autoText || "", "font8", "blue", 288);
