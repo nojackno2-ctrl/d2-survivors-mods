@@ -7,7 +7,7 @@ const path = require("node:path");
 
 const MODS_ROOT = path.resolve(__dirname, "..");
 // 測試需要工具包的 mod 載入器：預設找旁邊的工具包資料夾，也可以用 D2_TOOLKIT 指定
-const LOADER_PATH = [process.env.D2_TOOLKIT, "../D2倖存者", "../d2-int"].filter(Boolean)
+const LOADER_PATH = [process.env.D2_TOOLKIT, "../toolkit", "D:/D2-Survivors/toolkit"].filter(Boolean)
   .map((dir) => path.resolve(MODS_ROOT, dir, "helper/mods.js")).find((file) => fs.existsSync(file));
 if (!LOADER_PATH) { console.log("找不到工具包的 mod 載入器，略過測試（用 D2_TOOLKIT 指定工具包資料夾）"); process.exit(0); }
 const modsLib = require(LOADER_PATH);
@@ -776,7 +776,7 @@ const KEY = "d2mods:data:community.daily-quests";
   const old = open(ms, 100, new Map([[KEY, { state: { date: "2026-12-26", quests: [{ id: "kill", target: 100, progress: 100, claimed: true }], streak: 3, totalDone: 5 } }]])); assert.equal(old.disk().format, 2); assert.equal(old.disk().totalDone, 5); old.env.loader.destroy();
   { // 入口在阿卡拉的對話選單：第一頁才加、只加一次、任務對話中也找得到、停用還原；掛不上才退回營地按鈕
     const mod = new Function(require(path.join(__dirname, "../tools/bundle.cjs")).bundle(path.join(__dirname, "../mods/daily-quests/main.js")).replace(/export default/, "return"))();
-    const hooks = require(path.join(process.env.D2_TOOLKIT || "D:/D2倖存者", "helper/hooks.js"));
+    const hooks = require(path.join(process.env.D2_TOOLKIT || "D:/D2-Survivors/toolkit", "helper/hooks.js"));
     const run = (withMenus) => {
       const menus = [], buttons = [], forms = [], cleanups = [], data = new Map(), g = { camp: {}, state: "camp", hud: { hideNpcMenu() { g.hidden = true; } } };
       if (withMenus) Object.assign(g, {

@@ -1,7 +1,7 @@
 "use strict";
 const assert = require("node:assert/strict"), fs = require("node:fs"), path = require("node:path");
 const base = path.join(__dirname, "../mods/paragon"), core = new Function(fs.readFileSync(path.join(base, "core.js"), "utf8") + "\nreturn paragonCore;")();
-const assets = process.env.D2_PARAGON_ASSETS || "D:/D2倖存者/game-bundles/20261224.1/assets", files = fs.readdirSync(assets);
+const assets = process.env.D2_PARAGON_ASSETS || "D:/D2-Survivors/toolkit/game-bundles/20261224.1/assets", files = fs.readdirSync(assets);
 const read = re => { const file = files.find(f => re.test(f)); assert.ok(file, `缺少遊戲檔：${re}`); return fs.readFileSync(path.join(assets, file), "utf8"); };
 const game = read(/^Game-.*\.js$/), items = read(/^itemArt-.*\.js$/), saveTransfer = read(/^saveTransfer-.*\.js$/);
 
@@ -60,7 +60,7 @@ for (const stat of ["crushingBlow", "deadlyStrike", "attackRating", "attackSpeed
 const manifest = JSON.parse(fs.readFileSync(path.join(base, "mod.json"), "utf8"));
 assert.equal(manifest.version, "1.2.2");
 assert.ok(manifest.game.testedBuilds.includes(manifest.game.maxBuild), "沒寫 testedBuilds 會被工具包標成未測試");
-assert.deepEqual(require("D:/D2倖存者/helper/mods.js").validateManifest(manifest, "20261224.1"), { ok: true, errors: [] });
+assert.deepEqual(require("D:/D2-Survivors/toolkit/helper/mods.js").validateManifest(manifest, "20261224.1"), { ok: true, errors: [] });
 for (const lang of ["zh-TW", "en", "ja", "ko"]) {
   assert.ok(manifest.names[lang]);
   assert.ok(manifest.descriptions[lang]);
@@ -224,7 +224,7 @@ class Document {
 async function integration() {
   const source = require("../tools/bundle.cjs").bundle(path.join(base, "main.js"));
   const mod = new Function(source.replace(/^\s*export\s+default\s+/m, "return "))();
-  const wrap = require("D:/D2倖存者/helper/hooks.js").wrapMethod, clone = x => JSON.parse(JSON.stringify(x));
+  const wrap = require("D:/D2-Survivors/toolkit/helper/hooks.js").wrapMethod, clone = x => JSON.parse(JSON.stringify(x));
   const keys = [...new Set(core.mods({ ...core.blank(), core: [1, 1, 1, 1], off: [1, 1, 1, 1], def: [1, 1, 1, 1], uti: [1, 1, 1, 1], nodes: Object.keys(core.nodes).map(id => ({ id, rank: 1 })) }, 1, "str", 100).map(m => m.stat).concat(["energy", "dexterity"]))];
   function player(cls) { return { ...Object.fromEntries(keys.map(k => [k, 100])), cls, level: 99, life: 1000, maxLife: 1000, castBase: 30, castSpeed: 2, revives: 3, pierce: {}, lowerResist: 0 }; }
   const p = player("amazon"), savedBuild = { skills: ["test"], attributes: { strength: 7 }, revives: 3 }, saved = { mode: "sc", heroes: { sorceress: { kept: { run: { level: 99 } } } }, build: clone(savedBuild), other: [1, 2, 3] }, doc = new Document();
@@ -481,7 +481,7 @@ async function integration() {
   settings.allowHardcore = false; g.save.mode = "sc"; assert.equal(JSON.stringify(g.save), beforeSave);
 
   // 透過真實載入器驗證沙箱遮蔽、生命週期與狀態讀取
-  const loaderLib = require("D:/D2倖存者/helper/mods.js"), hooks = require("D:/D2倖存者/helper/hooks.js");
+  const loaderLib = require("D:/D2-Survivors/toolkit/helper/mods.js"), hooks = require("D:/D2-Survivors/toolkit/helper/hooks.js");
   g.camp = null; g.state = "playing"; g.world = world(); g.charmsOn = []; p.life = p.maxLife;
   const root = { __d2autobotGame: g, __d2gameBuild: "20261224.1", __d2hooksKit: hooks, document: doc, sessionStorage: { getItem: () => null } };
   const loader = loaderLib.createModLoader({ root, manualLoop: true, tickMs: 0, gameUrl: "http://localhost/assets/Game-test.js", readSource: async () => game });
